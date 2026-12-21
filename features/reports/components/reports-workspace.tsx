@@ -37,6 +37,7 @@ import {
   type ReportRange,
   type TrendRow,
 } from "@/features/reports/utils/report-summary";
+import { buildFinancialSummary, type MethodTotals } from "@/features/reports/utils/financial-summary";
 import { buildCashDrawerReconciliation } from "@/features/reports/utils/accounting-reconciliation";
 
 function ProductRows({
@@ -297,6 +298,33 @@ export function ReportsWorkspace() {
     () => summarizeReportPurchases(filteredPurchases, filteredSupplierPayments),
     [filteredPurchases, filteredSupplierPayments],
   );
+  // Central financial formulas (sales, profit, purchases, money movement by
+  // method). One util so Reports, Z report and tests can never disagree.
+  const financial = useMemo(() => {
+    const { from, to } = getReportRange({ range, customFrom, customTo });
+    const customerPaymentsInRange = (customerPayments ?? []).filter((row) => {
+      const created = new Date(row.createdAt);
+      if (from && created < from) return false;
+      if (to && created >= to) return false;
+      return true;
+    });
+    return buildFinancialSummary({
+      bills: filteredBills,
+      purchases: filteredPurchases,
+      customerPayments: customerPaymentsInRange,
+      supplierPayments: filteredSupplierPayments,
+      expenses: filteredExpenses,
+    });
+  }, [
+    filteredBills,
+    filteredPurchases,
+    filteredSupplierPayments,
+    filteredExpenses,
+    customerPayments,
+    range,
+    customFrom,
+    customTo,
+  ]);
   // Shared cash reconciliation — same util the Z report uses, so the expected
   // drawer figure and drawer warnings never diverge between the two surfaces.
   const reconciliation = useMemo(() => {
@@ -620,6 +648,96 @@ export function ReportsWorkspace() {
           value={formatCurrency(purchaseSummary.netSupplierDebt, currency)}
           helper={t("reports.netSupplierDebtHelper")}
         />
+      </section>
+
+      {/* Sales performance: independent of purchases, supplier payments and expenses */}
+      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard filled tone="neutral" label={t("reports.grossSales")} value={formatCurrency(financial.sales.grossSales, currency)} />
+        <StatCard
+          filled
+          tone="neutral"
+          label={`${t("reports.discountsTotal")} / ${t("reports.returnsTotal")}`}
+          value={`${formatCurrency(financial.sales.discounts, currency)} / ${formatCurrency(financial.sales.returns, currency)}`}
+        />
+        <StatCard
+          filled
+          tone="positive"
+          className="col-span-2 lg:col-span-1"
+          label={t("reports.netSales")}
+          value={formatCurrency(financial.sales.netSales, currency)}
+          helper={t("reports.netSalesHelper")}
+        />
+        {canViewProfit && (
+          <StatCard
+            filled
+            tone={financial.profitability.netOperatingProfit >= 0 ? "positive" : "danger"}
+            className="col-span-2 lg:col-span-1"
+            label={t("reports.netOperatingProfit")}
+            value={formatCurrency(financial.profitability.netOperatingProfit, currency)}
+            helper={`${t("reports.costOfGoodsSold")}: ${formatCurrency(financial.profitability.costOfGoodsSold, currency)}`}
+          />
+        )}
+      </section>
+
+      <section>
+        <ReportPanel title={t("reports.movementTitle")}>
+          <p className="mb-3 text-xs text-slate-500">{t("reports.movementHelper")}</p>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[32rem] text-sm">
+              <thead>
+                <tr className="text-xs text-slate-500">
+                  <th scope="col" className="py-1.5 text-start font-medium" />
+                  <th scope="col" className="py-1.5 text-end font-medium">{t("reports.colCash")}</th>
+                  <th scope="col" className="py-1.5 text-end font-medium">{t("reports.colCard")}</th>
+                  <th scope="col" className="py-1.5 text-end font-medium">{t("reports.colBank")}</th>
+                  <th scope="col" className="py-1.5 text-end font-medium">{t("reports.colOther")}</th>
+                  <th scope="col" className="py-1.5 text-end font-medium">{t("reports.colTotal")}</th>
+                </tr>
+              </thead>
+              <tbody className="tabular-nums">
+                {([
+                  ["rowSalesReceipts", financial.movement.receipts.sales, false],
+                  ["rowCustomerCollections", financial.movement.receipts.customerPayments, false],
+                  ["rowActualReceipts", financial.movement.receipts.total, true],
+                  ["rowPurchasePayments", financial.movement.payments.purchases, false],
+                  ["rowSupplierPayments", financial.movement.payments.supplierPayments, false],
+                  ["rowExpensePayments", financial.movement.payments.expenses, false],
+                  ["rowActualPayments", financial.movement.payments.total, true],
+                ] as Array<[string, MethodTotals, boolean]>).map(([key, row, strong]) => (
+                  <tr key={key} className={strong ? "border-t border-border-default font-semibold text-slate-900" : "text-slate-700"}>
+                    <th scope="row" className="py-1.5 text-start font-medium">{t(`reports.${key}`)}</th>
+                    <td className="py-1.5 text-end" dir="ltr">{formatCurrency(row.cash, currency)}</td>
+                    <td className="py-1.5 text-end" dir="ltr">{formatCurrency(row.card, currency)}</td>
+                    <td className="py-1.5 text-end" dir="ltr">{formatCurrency(row.bank, currency)}</td>
+                    <td className="py-1.5 text-end" dir="ltr">{formatCurrency(row.other + row.unspecified, currency)}</td>
+                    <td className="py-1.5 text-end" dir="ltr">{formatCurrency(row.total, currency)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="rounded-xl bg-surface-soft px-3 py-2">
+              <div className="flex items-center justify-between text-sm">
+                <span className="font-medium text-slate-700">{t("reports.netFinancialMovement")}</span>
+                <span className="font-bold tabular-nums text-slate-900" dir="ltr">{formatCurrency(financial.movement.netFinancialMovement, currency)}</span>
+              </div>
+              <p className="mt-1 text-xs text-slate-500">{t("reports.netFinancialMovementHelper")}</p>
+            </div>
+            <div className="rounded-xl bg-surface-soft px-3 py-2">
+              <div className="flex items-center justify-between text-sm">
+                <span className="font-medium text-slate-700">{t("reports.netBankMovement")}</span>
+                <span className="font-bold tabular-nums text-slate-900" dir="ltr">{formatCurrency(financial.movement.netBankMovement, currency)}</span>
+              </div>
+              <p className="mt-1 text-xs text-slate-500">{t("reports.netBankMovementHelper")}</p>
+            </div>
+          </div>
+          <p className="mt-3 text-xs text-slate-500">
+            {t("reports.customerReceivables")}: <span dir="ltr">{formatCurrency(financial.receivables.receivableAccrued, currency)}</span>
+            {" · "}
+            {t("reports.supplierPayablesAccrued")}: <span dir="ltr">{formatCurrency(financial.purchases.payableAccrued, currency)}</span>
+          </p>
+        </ReportPanel>
       </section>
 
       <section>

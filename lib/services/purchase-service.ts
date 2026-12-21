@@ -376,6 +376,8 @@ export async function createFinalizedPurchase(input: {
         cashAmount: split.cashAmount,
         cardAmount: split.cardAmount,
         creditAmount: split.creditAmount,
+        electronicChannel:
+          input.form.paymentMethod === 'card' ? (input.form.electronicChannel ?? 'card') : undefined,
         // A weight line counts as one item (its "quantity" is kilograms, which
         // would make a line-count meaningless); unit lines count their pieces.
         itemCount: input.items.reduce(

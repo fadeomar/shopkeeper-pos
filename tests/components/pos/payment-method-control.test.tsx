@@ -5,8 +5,10 @@ import { PaymentMethodControl } from '@/components/pos/payment-method-control';
 import { renderWithLocale } from '@/tests/helpers/render';
 import { useState, type FormEvent } from 'react';
 
-function ControlledPaymentControl({ available }: { available?: readonly ('cash' | 'card' | 'credit')[] }) {
-  const [value, setValue] = useState<'cash' | 'card' | 'credit'>('cash');
+type Choice = 'cash' | 'card' | 'bank' | 'credit';
+
+function ControlledPaymentControl({ available }: { available?: readonly Choice[] }) {
+  const [value, setValue] = useState<Choice>('cash');
   return (
     <PaymentMethodControl
       value={value}
@@ -26,6 +28,16 @@ describe('PaymentMethodControl', () => {
     expect(screen.getByRole('radio', { name: /card/i })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /credit/i })).toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: /mixed/i })).not.toBeInTheDocument();
+  });
+
+  it('offers bank transfer as its own option, distinct from card', async () => {
+    const user = userEvent.setup();
+    renderWithLocale(<ControlledPaymentControl />);
+
+    await user.click(screen.getByRole('radio', { name: /bank transfer/i }));
+
+    expect(screen.getByRole('radio', { name: /bank transfer/i })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: /^card$/i })).toHaveAttribute('aria-checked', 'false');
   });
 
   it('selects a payment method without submitting the surrounding form', async () => {

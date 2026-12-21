@@ -249,6 +249,14 @@ export interface AuthCacheEntry extends AppUser {
 }
 export type BillStatus = 'finalized' | 'voided' | 'partially_returned' | 'returned';
 export type PaymentMethod = 'cash' | 'card' | 'mixed' | 'credit';
+
+/**
+ * Refines the non-cash ("card") leg of a bill or purchase. Absent means
+ * 'card' — every record written before bank transfers were supported is
+ * therefore read as card, and no historical payment method is ever invented.
+ * Older app versions ignore this field and treat the leg as card.
+ */
+export type ElectronicChannel = 'card' | 'bank';
 export type StockMovementType = 'purchase' | 'sale' | 'adjustment' | 'return' | 'damaged' | 'initial';
 export type ReferenceType = 'product' | 'bill' | 'purchase' | 'adjustment' | 'seed';
 
@@ -341,6 +349,8 @@ export interface Bill {
   cashAmount: number;
   cardAmount: number;
   creditAmount: number;
+  /** Which kind of non-cash payment `cardAmount` is. Absent => 'card'. */
+  electronicChannel?: ElectronicChannel;
   totalProfit: number;
   itemCount: number;
   status: BillStatus;
@@ -498,6 +508,8 @@ export interface Purchase {
   cashAmount: number;
   cardAmount: number;
   creditAmount: number;
+  /** Which kind of non-cash payment `cardAmount` is. Absent => 'card'. */
+  electronicChannel?: ElectronicChannel;
   itemCount: number;
   status: BillStatus;
   shiftId?: string;
@@ -951,6 +963,7 @@ export interface PurchaseFormValues {
   paidAmount: number;
   cashAmount?: number;
   cardAmount?: number;
+  electronicChannel?: ElectronicChannel;
   notes?: string;
 }
 
@@ -993,5 +1006,6 @@ export interface BillFormValues {
   // no longer create mixed cash/card payments.
   cashAmount?: number;
   cardAmount?: number;
+  electronicChannel?: ElectronicChannel;
   notes?: string;
 }

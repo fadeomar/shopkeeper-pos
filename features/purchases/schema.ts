@@ -13,6 +13,7 @@ export const purchaseFormSchema = z.object({
   paidAmount: z.coerce.number().min(0, 'Paid amount cannot be negative'),
   cashAmount: z.coerce.number().min(0, 'Cash amount cannot be negative').optional(),
   cardAmount: z.coerce.number().min(0, 'Card amount cannot be negative').optional(),
+  electronicChannel: z.enum(['card', 'bank']).optional(),
   notes: z.string().trim().optional(),
 });
 

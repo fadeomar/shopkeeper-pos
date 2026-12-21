@@ -15,6 +15,7 @@ import {
   supplierRepo,
 } from "@/lib/db/repositories";
 import { normalizePhone } from "@/lib/utils/customer-key";
+import { fromPaymentChoice, toPaymentChoice, type PaymentChoice } from "@/lib/utils/payment-channel";
 import {
   purchaseFormSchema,
   type PurchaseFormSchema,
@@ -402,6 +403,7 @@ export function PurchaseEntryScreen() {
   const watchedInvoiceDate = form.watch("invoiceDate");
   const watchedPaymentDueDate = form.watch("paymentDueDate");
   const watchedPaymentMethod = form.watch("paymentMethod");
+  const watchedElectronicChannel = form.watch("electronicChannel");
   const watchedDiscountAmount = Number(form.watch("discountAmount") || 0);
   const watchedTaxAmount = Number(form.watch("taxAmount") || 0);
   const watchedPaidAmount = Number(form.watch("paidAmount") || 0);
@@ -679,27 +681,24 @@ export function PurchaseEntryScreen() {
   const enableCash = settings?.enableCash !== false;
   const enableCard = settings?.enableCard !== false;
   const enableCredit = settings?.enableCredit !== false;
-  const availablePaymentMethods = useMemo<
-    PurchaseFormSchema["paymentMethod"][]
-  >(() => {
-    const methods: PurchaseFormSchema["paymentMethod"][] = [];
+  const availablePaymentMethods = useMemo<PaymentChoice[]>(() => {
+    const methods: PaymentChoice[] = [];
     if (enableCash) methods.push("cash");
     if (enableCard) methods.push("card");
+    // Suppliers are very often paid by bank transfer; always offer it.
+    methods.push("bank");
     if (enableCredit) methods.push("credit");
-    return methods.length ? methods : ["cash"];
+    return methods;
   }, [enableCash, enableCard, enableCredit]);
 
   useEffect(() => {
-    if (
-      !availablePaymentMethods.includes(
-        watchedPaymentMethod as PurchaseFormSchema["paymentMethod"],
-      )
-    ) {
-      form.setValue("paymentMethod", availablePaymentMethods[0], {
-        shouldDirty: false,
-      });
+    const choice = toPaymentChoice(watchedPaymentMethod, watchedElectronicChannel);
+    if (!availablePaymentMethods.includes(choice)) {
+      const next = fromPaymentChoice(availablePaymentMethods[0]);
+      form.setValue("paymentMethod", next.paymentMethod, { shouldDirty: false });
+      form.setValue("electronicChannel", next.electronicChannel, { shouldDirty: false });
     }
-  }, [availablePaymentMethods, watchedPaymentMethod, form]);
+  }, [availablePaymentMethods, watchedPaymentMethod, watchedElectronicChannel, form]);
 
   // Only "exclusive" shows a manual tax field (added on top). "none"/"inclusive"
   // hide it and force 0 — matches billing and avoids double-counting inclusive.
@@ -1560,10 +1559,12 @@ export function PurchaseEntryScreen() {
                     {t("purchases.paymentMethod")}
                   </span>
                   <PaymentMethodControl
-                    value={watchedPaymentMethod as PurchaseFormSchema["paymentMethod"]}
-                    onChange={(v) =>
-                      form.setValue("paymentMethod", v, { shouldDirty: true })
-                    }
+                    value={toPaymentChoice(watchedPaymentMethod, watchedElectronicChannel)}
+                    onChange={(v) => {
+                      const next = fromPaymentChoice(v);
+                      form.setValue("paymentMethod", next.paymentMethod, { shouldDirty: true });
+                      form.setValue("electronicChannel", next.electronicChannel, { shouldDirty: true });
+                    }}
                     label={t("purchases.paymentMethod")}
                     available={availablePaymentMethods}
                   />

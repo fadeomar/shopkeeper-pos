@@ -540,6 +540,8 @@ export async function createFinalizedBill(input: {
         cashAmount: split.cashAmount,
         cardAmount: split.cardAmount,
         creditAmount: split.creditAmount,
+        electronicChannel:
+          input.form.paymentMethod === 'card' ? (input.form.electronicChannel ?? 'card') : undefined,
         totalProfit: totals.totalProfit,
         // Weight lines count as one item each (their "quantity" is kilograms);
         // unit/misc lines count their pieces.
