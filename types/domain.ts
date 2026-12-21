@@ -843,6 +843,7 @@ export type ExpenseCategory =
   | 'utilities'      // electricity, water, gas
   | 'internet'
   | 'salaries'
+  | 'meals'          // staff meals
   | 'packaging'
   | 'delivery'
   | 'maintenance'

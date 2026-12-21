@@ -27,6 +27,8 @@ export interface ProductSalesRow {
   baseQuantity?: number;
   revenue: number;
   profit: number;
+  /** Historical cost of the units sold (FIFO allocations), net of returns. */
+  cost?: number;
   currentStock?: number;
   minimumStockAlert?: number;
   // True for the aggregated متفرقات row — all misc lines collapse into one row
@@ -324,6 +326,7 @@ export function summarizeProductSales(
       baseQuantity: 0,
       revenue: 0,
       profit: 0,
+      cost: 0,
       currentStock: product?.quantityInStock,
       minimumStockAlert: product?.minimumStockAlert,
       isMisc,
@@ -340,6 +343,8 @@ export function summarizeProductSales(
     existing.baseQuantity = (existing.baseQuantity ?? 0) + netBase;
     existing.revenue = roundMoney(existing.revenue + net.revenue);
     existing.profit = roundMoney(existing.profit + (isMisc ? 0 : net.profit));
+    // cost = line revenue (before bill discount/tax) - line profit; both already net of returns.
+    existing.cost = roundMoney((existing.cost ?? 0) + (isMisc ? 0 : subtractMoney(lineAmount, lineProfit)));
     existing.currentStock = product?.quantityInStock ?? existing.currentStock;
     existing.minimumStockAlert = product?.minimumStockAlert ?? existing.minimumStockAlert;
     if (!existing.saleType && product?.saleType) existing.saleType = product.saleType;

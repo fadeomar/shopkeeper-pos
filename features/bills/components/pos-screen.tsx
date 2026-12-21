@@ -2099,6 +2099,25 @@ export function PosScreen() {
                           </Button>
                         )}
                       </div>
+                      {isCreditSale && Number(actualPaidAmount) > 0 && (
+                        <div className="flex flex-col gap-1.5">
+                          <span className="text-xs font-medium text-slate-600">
+                            {t("common.depositPaidBy")}
+                          </span>
+                          <PaymentMethodControl
+                            value={watchedElectronicChannel === "bank" ? "bank" : "cash"}
+                            onChange={(v) =>
+                              form.setValue(
+                                "electronicChannel",
+                                v === "bank" ? "bank" : undefined,
+                                { shouldDirty: true },
+                              )
+                            }
+                            label={t("common.depositPaidBy")}
+                            available={["cash", "bank"]}
+                          />
+                        </div>
+                      )}
                       {watchedPaymentMethod === "cash" && (
                         <div className="flex flex-wrap gap-1.5">
                           {/* Exact — always first: resets to the bill total */}

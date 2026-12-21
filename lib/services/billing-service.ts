@@ -231,9 +231,12 @@ function derivePaymentSplit(
       };
     case "credit": {
       const deposit = Math.max(0, Math.min(Number(form.paidAmount) || 0, total));
+      // The up-front part of a credit invoice may be paid by bank transfer.
+      // It is then the non-cash leg (bank), so it never touches the drawer.
+      const bankDeposit = form.electronicChannel === "bank" && deposit > 0;
       return {
-        cashAmount: deposit,
-        cardAmount: 0,
+        cashAmount: bankDeposit ? 0 : deposit,
+        cardAmount: bankDeposit ? deposit : 0,
         creditAmount: roundMoney(total - deposit),
         paidAmount: deposit,
         changeAmount: 0,
@@ -540,8 +543,14 @@ export async function createFinalizedBill(input: {
         cashAmount: split.cashAmount,
         cardAmount: split.cardAmount,
         creditAmount: split.creditAmount,
+        // card => 'card' unless bank; credit => 'bank' only when the deposit
+        // was paid by bank transfer; cash => none. Absent always reads as card.
         electronicChannel:
-          input.form.paymentMethod === 'card' ? (input.form.electronicChannel ?? 'card') : undefined,
+          input.form.paymentMethod === 'card'
+            ? (input.form.electronicChannel ?? 'card')
+            : input.form.paymentMethod === 'credit' && split.cardAmount > 0
+              ? 'bank'
+              : undefined,
         totalProfit: totals.totalProfit,
         // Weight lines count as one item each (their "quantity" is kilograms);
         // unit/misc lines count their pieces.

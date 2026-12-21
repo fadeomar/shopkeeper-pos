@@ -717,7 +717,7 @@ export function PurchaseEntryScreen() {
   const requireShift = settings?.requireShift === true;
   const cashAffectsDrawer =
     watchedPaymentMethod === "cash" ||
-    (watchedPaymentMethod === "credit" && actualPaidAmount > 0);
+    (watchedPaymentMethod === "credit" && actualPaidAmount > 0 && watchedElectronicChannel !== "bank");
   const shiftBlocked = requireShift && cashAffectsDrawer && activeShift === null;
   const canFinalize =
     draftItems.length > 0 &&
@@ -1643,6 +1643,25 @@ export function PurchaseEntryScreen() {
                         </Button>
                       )}
                     </div>
+                    {isCreditPurchase && Number(actualPaidAmount) > 0 && (
+                      <div className="mt-2 flex flex-col gap-1.5">
+                        <span className="text-xs font-medium text-slate-600">
+                          {t("common.depositPaidBy")}
+                        </span>
+                        <PaymentMethodControl
+                          value={watchedElectronicChannel === "bank" ? "bank" : "cash"}
+                          onChange={(v) =>
+                            form.setValue(
+                              "electronicChannel",
+                              v === "bank" ? "bank" : undefined,
+                              { shouldDirty: true },
+                            )
+                          }
+                          label={t("common.depositPaidBy")}
+                          available={["cash", "bank"]}
+                        />
+                      </div>
+                    )}
                   </FormField>
                 )}
 

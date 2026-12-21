@@ -26,7 +26,8 @@ import { useLocale } from "@/components/providers/locale-context";
 import { formatCurrency, roundMoney } from "@/lib/utils/money";
 import { downloadCSV } from "@/lib/utils/export-csv";
 import { blurInputOnEnter } from "@/lib/utils/dismiss-on-enter";
-import { formatDateTime, localDateKey, parseDateKeyLocal, recordDateKey } from "@/lib/utils/date";
+import { formatDateTime, localDateKey, parseDateKeyLocal } from "@/lib/utils/date";
+import { filterExpenseList, summarizeExpenseList } from "@/features/expenses/utils/expense-filters";
 import { RecordSyncBadge } from "@/components/sync/record-sync-badge";
 import { getServiceErrorMessage } from "@/lib/errors/get-error-message";
 
@@ -35,6 +36,7 @@ const CATEGORIES: ExpenseCategory[] = [
   "utilities",
   "internet",
   "salaries",
+  "meals",
   "packaging",
   "delivery",
   "maintenance",
@@ -88,21 +90,21 @@ export function ExpensesWorkspace() {
   const [expenseDate, setExpenseDate] = useState(() => localDateKey());
   const [saving, setSaving] = useState(false);
 
-  const filteredExpenses = useMemo(() => {
-    const q = filterSearch.trim().toLowerCase();
-    return expenses.filter((e) => {
-      const date = e.expenseDate || recordDateKey(e.createdAt);
-      if (filterFrom && date < filterFrom) return false;
-      if (filterTo && date > filterTo) return false;
-      if (categoryFilter !== "all" && e.category !== categoryFilter) return false;
-      if (methodFilter !== "all" && e.paymentMethod !== methodFilter) return false;
-      if (q) {
-        const haystack = [e.payee, e.note, e.category, e.paymentMethod].filter(Boolean).join(" ").toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [expenses, categoryFilter, methodFilter, filterFrom, filterTo, filterSearch]);
+  const [beneficiaryFilter, setBeneficiaryFilter] = useState("");
+  const filteredExpenses = useMemo(
+    () =>
+      filterExpenseList(expenses, {
+        category: categoryFilter,
+        method: methodFilter,
+        from: filterFrom,
+        to: filterTo,
+        search: filterSearch,
+        beneficiary: beneficiaryFilter || undefined,
+      }),
+    [expenses, categoryFilter, methodFilter, filterFrom, filterTo, filterSearch, beneficiaryFilter],
+  );
+  // Totals are computed over the whole filtered set, never the visible page.
+  const filteredSummary = useMemo(() => summarizeExpenseList(filteredExpenses), [filteredExpenses]);
 
   const { monthTotal, cashTotal, byCategory } = useMemo(() => {
     const { from, to } = currentMonthRange();
@@ -353,12 +355,68 @@ export function ExpensesWorkspace() {
               setFilterFrom("");
               setFilterTo("");
               setFilterSearch("");
+              setBeneficiaryFilter("");
             }}
           >
             {t("expenses.resetFilters")}
           </Button>
         </div>
       </Card>
+
+      {expenses.length > 0 && (
+        <Card className="text-sm">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-xs font-medium text-slate-500">{t("expenses.filteredTotal")}</p>
+            <p className="font-bold tabular-nums text-slate-900" dir="ltr">
+              {formatCurrency(filteredSummary.total, currency)}
+              <span className="ms-2 text-xs font-medium text-slate-500">
+                {filteredSummary.count} {t("reports.entries")}
+              </span>
+            </p>
+          </div>
+          {beneficiaryFilter ? (
+            <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+              <span className="text-slate-600">
+                {t("expenses.beneficiaryActive")} <strong>{beneficiaryFilter}</strong>
+              </span>
+              <Button type="button" variant="ghost" onClick={() => setBeneficiaryFilter("")}>
+                {t("expenses.clearBeneficiary")}
+              </Button>
+            </div>
+          ) : null}
+          {filteredSummary.byBeneficiary.length > 0 || filteredSummary.unassigned.count > 0 ? (
+            <div className="mt-3">
+              <p className="mb-1 text-xs font-medium text-slate-500">{t("expenses.byBeneficiary")}</p>
+              <ul className="space-y-1">
+                {filteredSummary.byBeneficiary.slice(0, 12).map((row) => (
+                  <li key={row.key} className="flex items-center justify-between gap-3 text-xs">
+                    <button
+                      type="button"
+                      className="truncate text-start font-medium text-brand hover:underline"
+                      onClick={() => setBeneficiaryFilter(row.key)}
+                    >
+                      {row.name}
+                    </button>
+                    <span className="shrink-0 tabular-nums text-slate-800" dir="ltr">
+                      {formatCurrency(row.total, currency)}
+                      <span className="ms-2 text-slate-500">×{row.count}</span>
+                    </span>
+                  </li>
+                ))}
+                {filteredSummary.unassigned.count > 0 ? (
+                  <li className="flex items-center justify-between gap-3 text-xs text-slate-500">
+                    <span>{t("expenses.noBeneficiary")}</span>
+                    <span className="tabular-nums" dir="ltr">
+                      {formatCurrency(filteredSummary.unassigned.total, currency)}
+                      <span className="ms-2">×{filteredSummary.unassigned.count}</span>
+                    </span>
+                  </li>
+                ) : null}
+              </ul>
+            </div>
+          ) : null}
+        </Card>
+      )}
 
       {expenses.length === 0 ? (
         <EmptyState

@@ -2,7 +2,7 @@ import Dexie from "dexie";
 import { db } from "./schema";
 import { createId } from "@/lib/utils/id";
 import { nowIso } from "@/lib/utils/date";
-import { normalizePhone } from "@/lib/utils/customer-key";
+import { normalizeName, normalizePhone } from "@/lib/utils/customer-key";
 import { buildSyncQueueItem } from "@/lib/services/sync-queue-service";
 import { assertSubscriptionCanWrite } from "@/lib/services/subscription-service";
 import type {
@@ -358,6 +358,21 @@ export const supplierRepo = {
           return { supplier: updated, created: false, changed: true };
         }
         return { supplier: existing, created: false, changed: false };
+      }
+    }
+
+    // No phone to match on: reuse a supplier whose name is identical once
+    // case and spacing are folded (never fuzzy matching). Only when exactly
+    // one supplier has that name - if it is ambiguous we do not guess, so two
+    // different parties are never merged. Without this, every name-only
+    // purchase created another record and split one supplier's balance.
+    if (!normalizedPhone && cleanName) {
+      const key = normalizeName(cleanName);
+      const sameName = (await db.suppliers.toArray()).filter(
+        (candidate) => normalizeName(candidate.name) === key,
+      );
+      if (sameName.length === 1) {
+        return { supplier: sameName[0], created: false, changed: false };
       }
     }
 
