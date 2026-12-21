@@ -670,6 +670,10 @@ export interface TranslationDict {
     expensesTotal: string;
     netProfitAfterExpenses: string;
     netProfitAfterExpensesHelper: string;
+    yesterday: string;
+    lastMonth: string;
+    dailyBreakdownTitle: string;
+    colDate: string;
     grossSales: string;
     discountsTotal: string;
     returnsTotal: string;

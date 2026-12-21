@@ -7,7 +7,7 @@ import { localDateKey, parseDateKeyLocal } from '@/lib/utils/date';
 import { netSplitField, normalizeBillSplit } from '@/lib/utils/bill-split';
 import { isMiscLine } from '@/lib/utils/misc-items';
 
-export type ReportRange = 'today' | 'week' | 'month' | 'all' | 'custom';
+export type ReportRange = 'today' | 'yesterday' | 'week' | 'month' | 'lastMonth' | 'all' | 'custom';
 
 export interface ReportFilters {
   range: ReportRange;
@@ -77,6 +77,10 @@ export function getReportRange(filters: ReportFilters): { from?: Date; to?: Date
   const today = startOfDay(new Date());
 
   if (filters.range === 'today') return { from: today, to: addDays(today, 1) };
+  if (filters.range === 'yesterday') return { from: addDays(today, -1), to: today };
+  if (filters.range === 'lastMonth') {
+    return { from: new Date(today.getFullYear(), today.getMonth() - 1, 1), to: new Date(today.getFullYear(), today.getMonth(), 1) };
+  }
   if (filters.range === 'week') return { from: addDays(today, -6), to: addDays(today, 1) };
   if (filters.range === 'month') return { from: new Date(today.getFullYear(), today.getMonth(), 1), to: addDays(today, 1) };
   if (filters.range === 'custom') {

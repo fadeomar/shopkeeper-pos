@@ -143,4 +143,18 @@ describe('cloud-pull-service: pullCloudChangesBeforePush', () => {
     await expect(db.expenses.get('exp-existing')).resolves.toMatchObject({ amount: 100 });
     await expect(db.expenses.get('exp-new')).resolves.toMatchObject({ amount: 50, syncStatus: 'synced' });
   });
+
+  it('T57/T58 pulling the same expense and payments repeatedly never duplicates them, and keeps the original reporting date', async () => {
+    const expenseBody = { category: 'internet', amount: 50, paymentMethod: 'cash', payee: 'Hassan', expenseDate: '2026-12-21', createdAt: '2026-12-21T17:08:00.000Z' };
+    setCloud({ expenses: [{ id: 'exp-1', body: expenseBody }] });
+
+    await pullCloudChangesBeforePush('uid-1');
+    await pullCloudChangesBeforePush('uid-1'); // retry / second device tick
+    // a later sync day must not move the event: dates come from the record, not the sync time
+    await pullCloudChangesBeforePush('uid-1');
+
+    const rows = await db.expenses.toArray();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: 'exp-1', amount: 50, expenseDate: '2026-12-21', createdAt: '2026-12-21T17:08:00.000Z', syncStatus: 'synced' });
+  });
 });

@@ -1,59 +1,74 @@
 # Financial integrity audit: status report (DRAFT, not ready to merge)
 
-Branch: `fix/financial-integrity-inventory-customer-workflows`
-Baseline: `origin/main` at `3b26462` (merge of PR #35). Nothing here is deployed or approved.
+Branch: `fix/financial-integrity-inventory-customer-workflows` (Draft PR 36)
+Baseline: `origin/main` at `3b26462` (merge of PR #35). Nothing here is deployed, approved or merged.
 
-This report records only what was actually done or checked. Items marked "Not started" or "Not audited" have had no work.
+Only what was actually done or checked is recorded. "Not done" means no work was done.
+The handoff files named in the brief (START-HERE.md, PROJECT-HANDOFF.md, CURRENT-STATE-AND-NEXT-STEPS.md,
+ASSET-MANIFEST.md) do not exist in this repository, so none were updated.
 
-## Done in this branch
+## FIN-001: expenses missing from the 21 December report - NOT reproduced, NOT confirmed resolved
 
-### FIN-001 / FIN-006: expense date handling (partial fix, root cause not fully proven)
+What was tested, all passing:
+- Replayed the scenario through the real services (fake-indexeddb) with `TZ=Asia/Gaza`: shift open, two cash expenses
+  (50 Internet, 30 lunch) at 18:40 and 19:08, report pipeline for today, last 7 days, this month and a custom day,
+  expected-cash reconciliation, reload persistence, no duplicate sync-queue rows
+  (`tests/integration/services/fin001-gaza-expense-report.integration.test.ts`). Result: 2 expenses, total 80, net profit
+  129 - 80 = 49, expected cash reduced by 80 once.
+- Expense reporting has existed since June 2026; the report pages read the same local table the expenses list reads.
+- Pulling an expense from the cloud repeatedly never duplicates it and keeps its original date.
 
-**Confirmed defect.** `Expense.expenseDate` is a date-only key (`2026-12-21`). Report filters parsed it with
-`new Date("2026-12-21")`, which is UTC midnight, while report ranges use local midnight. On any device west of UTC the
-expense falls on the previous local day, so it is missing from "today". The same UTC parsing existed in:
-custom date ranges (`getReportRange`), the Z-report custom range, purchase history custom range, the expenses page
-month totals, and the expenses page date filter (`createdAt.slice(0, 10)` is a UTC date).
+What was found and fixed (a real defect, but not shown to be the Gaza cause): a date-only `expenseDate`
+(`2026-12-21`) was parsed as UTC midnight while report ranges use local midnight, so for devices west of UTC the expense
+landed on the previous day (failing test under America/New_York). Fixed in reports, Z-report, purchase history and the
+expenses page via `parseDateKeyLocal` / `recordDateKey`.
 
-**Fix.** `parseDateKeyLocal` and `recordDateKey` in `lib/utils/date.ts` treat date-only keys as the local calendar day.
-Used by `report-summary.ts`, `z-report.tsx`, `purchase-history.tsx` and `expenses-workspace.tsx`.
+Still open: the customer's device timezone and the exact report screen are unknown. Remaining plausible causes that the
+code cannot rule out: the report was viewed on a second device that had not yet pulled the expenses, or an older deployed
+build. To close this, check on the shop device: browser/OS timezone, whether the expenses show "synced", and which report
+screen was open.
 
-**Regression test.** `tests/unit/features/expense-reporting-date.test.ts` runs under UTC, Asia/Gaza, America/New_York and
-Pacific/Auckland (the shared test setup pins `TZ=UTC`, which hid this bug). It failed for America/New_York before the fix.
+## Implemented
 
-**Limitation to be clear about.** The test passes in Asia/Gaza both before and after the change. The 21 December
-report therefore may have a different or additional cause (for example the device timezone, a different report view, or
-a sync issue). It has not been reproduced. Reproducing it needs the customer's device timezone and a copy of their report
-view. This is still open.
+| Area | What changed |
+|---|---|
+| Bank transfer (FIN-003) | Optional `electronicChannel: 'card' \| 'bank'` on Bill and Purchase refines the existing non-cash leg. Absent means card, so old records and old app versions are unchanged. No migration, no Dexie version bump, no invented history. POS and purchase selectors offer Bank transfer; the up-front part of a credit invoice can be paid by bank transfer. |
+| Report formulas (FIN-002, REP-001) | `features/reports/utils/financial-summary.ts`: net sales, COGS (historical FIFO), gross profit, operating expenses, net operating profit, purchase value, payables, receivables, receipts and payments by method, net financial movement, net bank movement. Daily breakdown. Reports page shows them with English and Arabic labels. |
+| Cash vs bank (FIN-003) | Existing reconciliation already excluded non-cash payments; confirmed by tests. Unspecified payment methods are reported as "not recorded", never as cash. Credit expenses are not an actual payment. |
+| Supplier payments (FIN-004) | Scenario 1000 / 500 bank / 200 / 300 gives 500, 300, 0 outstanding, each payment counted once, never an expense. Supplier ledger already existed; verified. |
+| Customer receivables (FIN-005) | Credit sale then bank collection: receivable drops, net sales unchanged. Verified. |
+| Periods (FIN-006) | Added Yesterday and Last month; boundary tests across UTC, Gaza, New York; cross-year; custom range. |
+| Purchase supplier (PUR-001) | Quick-add product modal no longer has a second editable supplier field. Name-only purchases created a new supplier record every time; now an exact (case and space folded) unique name match is reused. No fuzzy merging. |
+| Inventory search (INV-002) | Root cause: the product column searched the raw `productId`, and only 75 movements were loaded. Now searches the whole history by product name (English and Arabic), barcode, invoice number, purchase number and supplier, with type and date filters. |
+| Product analytics (INV-001) | Product lookup on the inventory page: current stock (live) separate from period sold, returned, net, purchased, net sales, COGS, profit. Voids excluded. |
+| Beneficiaries (EXP-002) | Totals and per-beneficiary totals over the whole filtered set, click a name to filter, never auto-merged. Staff-meals category added (EXP-003). |
+| Sync safety (T57/58) | Repeated pulls do not duplicate expenses and keep the original reporting date. |
 
-## Verified without changes
-- Expenses are stored with `shiftId`, sync to Firestore (`syncExpensesToCloud`) and are pulled back append-only.
-- Cash expenses reduce expected drawer cash via the shared `buildCashDrawerReconciliation` (no extra CashMovement row,
-  so no double count). Existing integration test: `expense-cash-movement.integration.test.ts`.
-- `summarizeProductSales` already uses FIFO cost allocations (net of returns) and allocates bill discount and tax per line.
-
-## Findings that are NOT yet addressed
-- **FIN-003 bank transfer sales:** `PaymentMethod` for bills is `cash | card | mixed | credit`. There is no bank-transfer
-  method for sales, customer payments or supplier payments (expenses have `bank`). Adding one is a data-model and
-  migration change that touches billing, reports, reconciliation and sync. It needs a product decision and a migration plan
-  before implementation. Not started.
-- **EXP-002 beneficiaries:** the beneficiary is the free-text `payee` field. It is searchable on the expenses page but there
-  is no per-beneficiary aggregate, and no suggestions. Not started.
-- **EXP-003 categories:** no staff-meals category exists. Not started.
-- **FIN-002 reporting metrics and labels, REP-001, UX-002, UX-003:** the reports page already shows gross profit, expenses
-  and net profit after expenses, but gross sales / discounts / returns / net sales groupings, receipts and payments, and
-  the Arabic and English terminology have not been audited or changed.
-- **FIN-004 / FIN-005 supplier and customer balances, PUR-001, INV-001, INV-002, ONB-001, FIN-007:** not audited.
-- **Test matrix T01-T70:** only the date-boundary cases for expenses are covered by new tests. The rest are not written.
-- **E2E, Firebase emulator rules tests, build, manual QA scenarios A-H:** not run.
+## Not done
+- **ONB-001 opening balances:** opening cash (shift) and opening stock (opening lot, not a purchase or expense) already
+  work. Opening supplier debt and opening customer receivables are NOT supported without creating fictitious purchases or
+  sales. Doing it safely needs an opening-balance field on suppliers and customers feeding the ledgers, an audited edit UI
+  and tests. Left unresolved on purpose.
+- **EXP-003 correction workflow:** expenses have no edit or reversal operation; a wrong expense cannot be corrected except
+  by adding another. Not audited or built (needs a reversal event design).
+- **Customer matching by name** has the same name-only duplication risk as suppliers did; not changed.
+- **FIN-007 / T59 migration:** no schema change was made, so no migration exists or was tested.
+- **Z-report** still uses its own totals; it was not switched to the new summary.
+- **Bills list and receipts** still label a bank-transfer bill as "Card"; the stored data is correct.
+- **Worker payment classification** beyond the existing Salaries category and the new Staff meals category.
+- **Charts / UX-006**, mobile and RTL visual QA (UX-007), and the T61-T70 UI scenarios were not run in a browser.
+- Manual QA scenarios A-H were not run.
 
 ## Verification actually run
 | Command | Result |
 |---|---|
 | `npm run typecheck` | passed |
-| `npm test` (unit, integration, components) | passed: 216 + 152 + 55 tests |
-| `npm run verify` (typecheck, rules smoke check, accounting smoke check) | passed |
-| `npm run build`, `npm run test:e2e`, `npm run test:rules` | not run |
+| `npm test` | passed: 244 unit, 167 integration, 56 component |
+| `npm run verify` | passed (typecheck, rules smoke check, accounting smoke check) |
+| `npm run build` | passed |
+| `npm run test:e2e -- --project=desktop-chrome` | NOT RUN: all 21 tests failed to start because the Playwright Chromium binary is not installed on this machine (a download was not approved). Not a code result. |
+| `npm run test:rules` | NOT RUN: Java is not installed. `firestore.rules` was not changed. |
 
 ## Deployment and rollback
-No schema change, no migration and no Firestore rules change. Rollback is a plain revert of this branch.
+No schema version change, no migration, no Firestore rules change. Rollback is a revert of the branch. Old app
+versions that read a bank-transfer record treat it as card.

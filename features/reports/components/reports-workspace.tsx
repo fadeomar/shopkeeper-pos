@@ -37,7 +37,7 @@ import {
   type ReportRange,
   type TrendRow,
 } from "@/features/reports/utils/report-summary";
-import { buildFinancialSummary, type MethodTotals } from "@/features/reports/utils/financial-summary";
+import { buildDailyBreakdown, buildFinancialSummary, type MethodTotals } from "@/features/reports/utils/financial-summary";
 import { buildCashDrawerReconciliation } from "@/features/reports/utils/accounting-reconciliation";
 
 function ProductRows({
@@ -325,6 +325,10 @@ export function ReportsWorkspace() {
     customFrom,
     customTo,
   ]);
+  const dailyBreakdown = useMemo(
+    () => buildDailyBreakdown({ bills: filteredBills, expenses: filteredExpenses }),
+    [filteredBills, filteredExpenses],
+  );
   // Shared cash reconciliation — same util the Z report uses, so the expected
   // drawer figure and drawer warnings never diverge between the two surfaces.
   const reconciliation = useMemo(() => {
@@ -481,8 +485,10 @@ export function ReportsWorkspace() {
                 searchPlaceholder={t("common.search")}
                 options={[
                   { value: "today", label: t("reports.today") },
+                  { value: "yesterday", label: t("reports.yesterday") },
                   { value: "week", label: t("reports.last7Days") },
                   { value: "month", label: t("reports.thisMonth") },
+                  { value: "lastMonth", label: t("reports.lastMonth") },
                   { value: "all", label: t("reports.allTime") },
                   { value: "custom", label: t("reports.customRange") },
                 ]}
@@ -678,6 +684,39 @@ export function ReportsWorkspace() {
           />
         )}
       </section>
+
+      {dailyBreakdown.length > 1 && (
+        <section>
+          <ReportPanel title={t("reports.dailyBreakdownTitle")}>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[30rem] text-sm">
+                <thead>
+                  <tr className="text-xs text-slate-500">
+                    <th scope="col" className="py-1.5 text-start font-medium">{t("reports.colDate")}</th>
+                    <th scope="col" className="py-1.5 text-end font-medium">{t("reports.billCount")}</th>
+                    <th scope="col" className="py-1.5 text-end font-medium">{t("reports.netSales")}</th>
+                    {canViewProfit && <th scope="col" className="py-1.5 text-end font-medium">{t("reports.grossProfitBeforeExpenses")}</th>}
+                    <th scope="col" className="py-1.5 text-end font-medium">{t("reports.expensesTotal")}</th>
+                    {canViewProfit && <th scope="col" className="py-1.5 text-end font-medium">{t("reports.netOperatingProfit")}</th>}
+                  </tr>
+                </thead>
+                <tbody className="tabular-nums text-slate-700">
+                  {dailyBreakdown.map((row) => (
+                    <tr key={row.date} className="border-t border-border-default">
+                      <th scope="row" className="py-1.5 text-start font-medium" dir="ltr">{row.date}</th>
+                      <td className="py-1.5 text-end">{row.invoiceCount}</td>
+                      <td className="py-1.5 text-end" dir="ltr">{formatCurrency(row.netSales, currency)}</td>
+                      {canViewProfit && <td className="py-1.5 text-end" dir="ltr">{formatCurrency(row.grossProfit, currency)}</td>}
+                      <td className="py-1.5 text-end" dir="ltr">{formatCurrency(row.operatingExpenses, currency)}</td>
+                      {canViewProfit && <td className="py-1.5 text-end font-semibold" dir="ltr">{formatCurrency(row.netOperatingProfit, currency)}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </ReportPanel>
+        </section>
+      )}
 
       <section>
         <ReportPanel title={t("reports.movementTitle")}>

@@ -3,6 +3,7 @@ import { getBillNetProfit, getBillNetTotal } from '@/features/bills/utils/bill-s
 import { netSplitField, normalizeBillSplit } from '@/lib/utils/bill-split';
 import { channelOf } from '@/lib/utils/payment-channel';
 import { roundMoney } from '@/lib/utils/money';
+import { localDateKey, recordDateKey } from '@/lib/utils/date';
 
 /**
  * Single source of truth for the financial report formulas. Every figure is
@@ -241,4 +242,45 @@ export function buildFinancialSummary(input: FinancialSummaryInput): FinancialSu
       netCashMovement: roundMoney(receiptsTotal.cash - paymentsTotal.cash),
     },
   };
+}
+
+export interface DailyBreakdownRow {
+  /** Local calendar day, YYYY-MM-DD. */
+  date: string;
+  invoiceCount: number;
+  netSales: number;
+  grossProfit: number;
+  operatingExpenses: number;
+  netOperatingProfit: number;
+}
+
+/**
+ * One row per local calendar day that has sales or expenses, newest first.
+ * Built from the same formulas as the period totals, so the rows always add up
+ * to the headline figures.
+ */
+export function buildDailyBreakdown(input: Pick<FinancialSummaryInput, 'bills' | 'expenses'>): DailyBreakdownRow[] {
+  const days = new Map<string, { bills: Bill[]; expenses: Expense[] }>();
+  const bucket = (key: string) => {
+    const existing = days.get(key);
+    if (existing) return existing;
+    const created = { bills: [] as Bill[], expenses: [] as Expense[] };
+    days.set(key, created);
+    return created;
+  };
+  for (const bill of input.bills) bucket(localDateKey(new Date(bill.createdAt))).bills.push(bill);
+  for (const e of input.expenses) bucket(e.expenseDate || recordDateKey(e.createdAt)).expenses.push(e);
+  return Array.from(days.entries())
+    .map(([date, rows]) => {
+      const s = buildFinancialSummary({ bills: rows.bills, purchases: [], customerPayments: [], supplierPayments: [], expenses: rows.expenses });
+      return {
+        date,
+        invoiceCount: s.sales.invoiceCount,
+        netSales: s.sales.netSales,
+        grossProfit: s.profitability.grossProfit,
+        operatingExpenses: s.profitability.operatingExpenses,
+        netOperatingProfit: s.profitability.netOperatingProfit,
+      };
+    })
+    .sort((a, b) => b.date.localeCompare(a.date));
 }
