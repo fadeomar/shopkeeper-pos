@@ -26,7 +26,7 @@ import { useLocale } from "@/components/providers/locale-context";
 import { formatCurrency, roundMoney } from "@/lib/utils/money";
 import { downloadCSV } from "@/lib/utils/export-csv";
 import { blurInputOnEnter } from "@/lib/utils/dismiss-on-enter";
-import { formatDateTime, localDateKey } from "@/lib/utils/date";
+import { formatDateTime, localDateKey, parseDateKeyLocal, recordDateKey } from "@/lib/utils/date";
 import { RecordSyncBadge } from "@/components/sync/record-sync-badge";
 import { getServiceErrorMessage } from "@/lib/errors/get-error-message";
 
@@ -57,11 +57,11 @@ function methodKey(m: ExpensePaymentMethod): string {
   return `expenses.method${m.charAt(0).toUpperCase()}${m.slice(1)}`;
 }
 
-function currentMonthRange(): { from: string; to: string } {
+function currentMonthRange(): { from: Date; to: Date } {
   const now = new Date();
   const first = new Date(now.getFullYear(), now.getMonth(), 1);
   const last = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-  return { from: first.toISOString(), to: last.toISOString() };
+  return { from: first, to: last };
 }
 
 export function ExpensesWorkspace() {
@@ -91,7 +91,7 @@ export function ExpensesWorkspace() {
   const filteredExpenses = useMemo(() => {
     const q = filterSearch.trim().toLowerCase();
     return expenses.filter((e) => {
-      const date = e.expenseDate || e.createdAt.slice(0, 10);
+      const date = e.expenseDate || recordDateKey(e.createdAt);
       if (filterFrom && date < filterFrom) return false;
       if (filterTo && date > filterTo) return false;
       if (categoryFilter !== "all" && e.category !== categoryFilter) return false;
@@ -107,8 +107,8 @@ export function ExpensesWorkspace() {
   const { monthTotal, cashTotal, byCategory } = useMemo(() => {
     const { from, to } = currentMonthRange();
     const month = expenses.filter((e) => {
-      const date = e.expenseDate ? `${e.expenseDate}T00:00:00.000Z` : e.createdAt;
-      return date >= from && date < to;
+      const date = (parseDateKeyLocal(e.expenseDate) ?? new Date(e.createdAt)).getTime();
+      return date >= from.getTime() && date < to.getTime();
     });
     const total = month.reduce((sum, e) => sum + e.amount, 0);
     const cash = month

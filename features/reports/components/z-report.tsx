@@ -14,7 +14,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { useLocale } from "@/components/providers/locale-context";
 import { usePermissions } from "@/lib/hooks/use-permissions";
 import { formatCurrency, roundMoney } from "@/lib/utils/money";
-import { formatDateTime, localDateKey } from "@/lib/utils/date";
+import { formatDateTime, localDateKey, parseDateKeyLocal } from "@/lib/utils/date";
 import {
   filterBillsForReport,
   filterByDateRange,
@@ -65,8 +65,8 @@ function startEndForRange(
     };
   }
   if (range === "custom") {
-    const from = customFrom ? new Date(customFrom) : undefined;
-    const to = customTo ? new Date(customTo) : undefined;
+    const from = customFrom ? parseDateKeyLocal(customFrom) : undefined;
+    const to = customTo ? parseDateKeyLocal(customTo) : undefined;
     if (to) to.setDate(to.getDate() + 1);
     return { from, to };
   }

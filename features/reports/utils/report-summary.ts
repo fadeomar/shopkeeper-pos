@@ -3,7 +3,7 @@ import { getBillNetItemCount, getBillNetProfit, getBillNetTotal } from '@/featur
 import { calculateBillItemNetContribution, calculateLineProfit, calculateLineSubtotal } from '@/lib/utils/calculations';
 import { addMoney, multiplyMoney, roundMoney, subtractMoney } from '@/lib/utils/money';
 import { baseUnitsPerPricingUnit, lotBaseUnitFor } from '@/lib/utils/weight';
-import { localDateKey } from '@/lib/utils/date';
+import { localDateKey, parseDateKeyLocal } from '@/lib/utils/date';
 import { netSplitField, normalizeBillSplit } from '@/lib/utils/bill-split';
 import { isMiscLine } from '@/lib/utils/misc-items';
 
@@ -79,8 +79,8 @@ export function getReportRange(filters: ReportFilters): { from?: Date; to?: Date
   if (filters.range === 'month') return { from: new Date(today.getFullYear(), today.getMonth(), 1), to: addDays(today, 1) };
   if (filters.range === 'custom') {
     return {
-      from: filters.customFrom ? startOfDay(new Date(filters.customFrom)) : undefined,
-      to: filters.customTo ? addDays(startOfDay(new Date(filters.customTo)), 1) : undefined,
+      from: filters.customFrom ? startOfDay(parseDateKeyLocal(filters.customFrom) ?? new Date(NaN)) : undefined,
+      to: filters.customTo ? addDays(startOfDay(parseDateKeyLocal(filters.customTo) ?? new Date(NaN)), 1) : undefined,
     };
   }
 
@@ -121,8 +121,8 @@ export function filterExpensesForReport(
 ): Expense[] {
   const { from, to } = getReportRange(filters);
   return rows.filter((row) => {
-    const dateValue = row.expenseDate || row.createdAt;
-    const created = new Date(dateValue);
+    // expenseDate is a date-only key: it means that LOCAL calendar day.
+    const created = parseDateKeyLocal(row.expenseDate) ?? new Date(row.createdAt);
     if (from && created < from) return false;
     if (to && created >= to) return false;
     return true;
