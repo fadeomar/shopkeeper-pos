@@ -21,8 +21,8 @@ test.describe('authenticated product editing', () => {
     await milkRow.getByRole('button', { name: /^edit$/i }).click();
     await expect(page.getByText(/edit product:\s*milk 1l/i)).toBeVisible();
 
-    const buyPrice = page.getByLabel(/^buy price$/i);
-    const sellPrice = page.getByLabel(/^sell price$/i);
+    const buyPrice = page.getByRole('textbox', { name: /^buy price$/i });
+    const sellPrice = page.getByRole('textbox', { name: /^sell price$/i });
     await expect(buyPrice).toHaveValue('1.10');
     await expect(sellPrice).toHaveValue('1.60');
 
@@ -40,8 +40,8 @@ test.describe('authenticated product editing', () => {
     // IndexedDB row. Regression: the parent used to jump to the blank Add
     // Product form, which made both price fields appear to become 0.00.
     await expect(page.getByText(/edit product:\s*milk 1l/i)).toBeVisible();
-    await expect(page.getByLabel(/^buy price$/i)).toHaveValue('1.25');
-    await expect(page.getByLabel(/^sell price$/i)).toHaveValue('1.90');
+    await expect(page.getByRole('textbox', { name: /^buy price$/i })).toHaveValue('1.25');
+    await expect(page.getByRole('textbox', { name: /^sell price$/i })).toHaveValue('1.90');
 
     // Reload to prove the values were persisted, not merely left in RHF state.
     await page.reload();
@@ -50,7 +50,7 @@ test.describe('authenticated product editing', () => {
       .filter({ hasText: 'Milk 1L' })
       .first();
     await updatedMilkRow.getByRole('button', { name: /^edit$/i }).click();
-    await expect(page.getByLabel(/^buy price$/i)).toHaveValue('1.25');
-    await expect(page.getByLabel(/^sell price$/i)).toHaveValue('1.90');
+    await expect(page.getByRole('textbox', { name: /^buy price$/i })).toHaveValue('1.25');
+    await expect(page.getByRole('textbox', { name: /^sell price$/i })).toHaveValue('1.90');
   });
 });

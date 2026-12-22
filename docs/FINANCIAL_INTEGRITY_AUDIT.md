@@ -66,7 +66,7 @@ screen was open.
 | `npm test` | passed: 244 unit, 167 integration, 56 component |
 | `npm run verify` | passed (typecheck, rules smoke check, accounting smoke check) |
 | `npm run build` | passed |
-| `npm run test:e2e -- --project=desktop-chrome` | 16 passed, 3 failed, 3 skipped (run with the installed Chrome, because the Playwright Chromium download failed). The same 3 fail identically on `main` at `3b26462`, so they predate this branch: `authenticated-pos-flows` (cash sale), `authenticated-pos-price-edit`, `authenticated-product-edit`. They wait for a "New sale" button and a "profit" label that the multi-invoice POS change moved; likely stale selectors, not investigated further. Mobile project not run. |
+| `npm run test:e2e -- --project=desktop-chrome` | 19 passed, 0 failed, 3 skipped on the final run (installed Chrome; one login-page timeout seen once under parallel load passed on rerun). Three earlier failures predated this branch. Cash-sale and price-edit were a real POS bug: finalising the last open invoice showed "No open invoices" and never rendered the receipt panel, so the bill link and "New sale" were lost. Fixed in `pos-screen.tsx`. Product-edit used a `getByLabel` locator that no longer matched, so it now uses the textbox role with the same name (same assertions). Mobile project not run. |
 | `npm run test:rules` | NOT RUN: Java is not installed. `firestore.rules` was not changed. |
 
 ## Deployment and rollback

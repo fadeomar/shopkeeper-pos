@@ -1617,6 +1617,26 @@ export function PosScreen() {
   if (draftSessionReady && !activeDraft) {
     return (
       <>
+        {/* Finalising the last open invoice leaves no active draft, so the
+            main layout (which normally hosts the receipt panel) is not
+            rendered. Show the receipt here so the cashier still gets the saved
+            receipt, the bill link and a "New sale" action. */}
+        {lastFinalized && (
+          <div className="mx-auto mb-4 w-full max-w-2xl">
+            <SuccessPanel
+              bill={lastFinalized.bill}
+              items={lastFinalized.items}
+              settings={settings}
+              currency={currency}
+              canViewProfit={canViewProfit}
+              hasPendingDrafts={lastFinalized.hadPendingDrafts}
+              onDismiss={() => {
+                setLastFinalized(null);
+                handleCreateDraft();
+              }}
+            />
+          </div>
+        )}
         <Card className="mx-auto flex min-h-[320px] w-full max-w-2xl flex-col items-center justify-center gap-4 text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-soft text-brand">
             <ReceiptText size={26} aria-hidden />
