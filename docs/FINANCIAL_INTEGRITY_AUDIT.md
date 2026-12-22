@@ -66,7 +66,7 @@ screen was open.
 | `npm test` | passed: 244 unit, 167 integration, 56 component |
 | `npm run verify` | passed (typecheck, rules smoke check, accounting smoke check) |
 | `npm run build` | passed |
-| `npm run test:e2e -- --project=desktop-chrome` | NOT RUN: all 21 tests failed to start because the Playwright Chromium binary is not installed on this machine (a download was not approved). Not a code result. |
+| `npm run test:e2e -- --project=desktop-chrome` | 16 passed, 3 failed, 3 skipped (run with the installed Chrome, because the Playwright Chromium download failed). The same 3 fail identically on `main` at `3b26462`, so they predate this branch: `authenticated-pos-flows` (cash sale), `authenticated-pos-price-edit`, `authenticated-product-edit`. They wait for a "New sale" button and a "profit" label that the multi-invoice POS change moved; likely stale selectors, not investigated further. Mobile project not run. |
 | `npm run test:rules` | NOT RUN: Java is not installed. `firestore.rules` was not changed. |
 
 ## Deployment and rollback
