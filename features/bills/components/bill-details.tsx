@@ -1,5 +1,6 @@
 "use client";
 
+import { paymentLabelKey } from "@/lib/utils/payment-channel";
 import { useMemo, useState } from "react";
 import { getServiceErrorMessage } from "@/lib/errors/get-error-message";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -356,7 +357,7 @@ export function BillDetails({ billId }: { billId: string }) {
           />
           <DetailField
             label={t("bills.payment")}
-            value={t(`common.${bill.paymentMethod}` as Parameters<typeof t>[0])}
+            value={t(paymentLabelKey(bill) as Parameters<typeof t>[0])}
           />
           <DetailField
             label={t("bills.phone")}

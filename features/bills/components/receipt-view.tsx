@@ -1,5 +1,6 @@
 "use client";
 
+import { paymentLabelKey } from "@/lib/utils/payment-channel";
 import { useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -26,9 +27,7 @@ export function ReceiptView({
   const { push } = useToast();
   const currency = settings?.currency ?? "ILS";
   const storeName = settings?.storeName || "Asas POS";
-  const paymentLabel = t(
-    `common.${bill.paymentMethod}` as Parameters<typeof t>[0],
-  );
+  const paymentLabel = t(paymentLabelKey(bill) as Parameters<typeof t>[0]);
 
   const billWithSplit = useMemo(() => normalizeBillSplit(bill) as Bill, [bill]);
   const splitMethodCount =
@@ -61,7 +60,8 @@ export function ReceiptView({
           paid: t("bills.paid"),
           change: t("bills.change"),
           cashLabel: t("common.cash"),
-          cardLabel: t("common.card"),
+          // The non-cash leg is "Bank" for a bank-transfer bill, "Card" otherwise.
+          cardLabel: t(bill.electronicChannel === "bank" ? "common.bank" : "common.card"),
           creditLabel: t("common.credit"),
           qty: t("billing.qty"),
           thankYou: t("bills.thankYou"),

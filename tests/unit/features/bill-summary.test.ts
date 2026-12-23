@@ -88,6 +88,25 @@ describe('bill-summary aggregation', () => {
       totalProfit: 69,
       totalPaid: 225,
     });
-    expect(summary.byPayment).toEqual({ cash: 130, card: 80, credit: 60, mixed: 0 });
+    expect(summary.byPayment).toEqual({ cash: 130, card: 80, bank: 0, credit: 60, mixed: 0 });
+  });
+});
+
+describe('bank transfer bills (FIN-003 labels)', () => {
+  const card = makeBill({ id: 'c', paymentMethod: 'card', cashAmount: 0, cardAmount: 100 });
+  const bank = makeBill({ id: 'b', paymentMethod: 'card', electronicChannel: 'bank', cashAmount: 0, cardAmount: 100 });
+  const cash = makeBill({ id: 'k' });
+
+  it('filters bank, card and cash separately; a legacy card bill is never shown as bank', () => {
+    const all = [card, bank, cash];
+    expect(filterBills(all, { ...baseFilters, paymentFilter: 'bank' }).map((b) => b.id)).toEqual(['b']);
+    expect(filterBills(all, { ...baseFilters, paymentFilter: 'card' }).map((b) => b.id)).toEqual(['c']);
+    expect(filterBills(all, { ...baseFilters, paymentFilter: 'cash' }).map((b) => b.id)).toEqual(['k']);
+  });
+
+  it('summarises bank sales in their own bucket without double counting', () => {
+    const s = summarizeBills([card, bank, cash]);
+    expect(s.byPayment).toMatchObject({ cash: 100, card: 100, bank: 100 });
+    expect(s.totalSales).toBe(300);
   });
 });
