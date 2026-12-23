@@ -1,3 +1,4 @@
+import { signedExpenseAmount } from '@/lib/utils/expense-amount';
 import { AppError, AppErrorCode } from '@/lib/errors/app-error';
 import { db } from '@/lib/db/schema';
 import { nowIso } from '@/lib/utils/date';
@@ -164,7 +165,7 @@ export function summarizeShiftCash(
   const cashExpensesTotal = roundMoney(
     records.expenses
       .filter((e) => e.paymentMethod === 'cash')
-      .reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
+      .reduce((sum, e) => sum + signedExpenseAmount(e), 0),
   );
   return {
     openingCash: shift.openingCash,

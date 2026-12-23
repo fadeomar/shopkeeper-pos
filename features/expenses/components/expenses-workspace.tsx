@@ -4,7 +4,9 @@ import { useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import type { ColumnDef } from "@tanstack/react-table";
 import { settingsRepo } from "@/lib/db/repositories";
-import { listExpenses, recordExpense } from "@/lib/services/expense-service";
+import { listExpenses, recordExpense, reverseExpense } from "@/lib/services/expense-service";
+import { signedExpenseAmount } from "@/lib/utils/expense-amount";
+import { usePermissions } from "@/lib/hooks/use-permissions";
 import type {
   Expense,
   ExpenseCategory,
@@ -89,6 +91,10 @@ export function ExpensesWorkspace() {
   const [note, setNote] = useState("");
   const [expenseDate, setExpenseDate] = useState(() => localDateKey());
   const [saving, setSaving] = useState(false);
+  const { canVoid } = usePermissions();
+  const [reverseTarget, setReverseTarget] = useState<Expense | null>(null);
+  const [reverseReason, setReverseReason] = useState("");
+  const [reversing, setReversing] = useState(false);
 
   const [beneficiaryFilter, setBeneficiaryFilter] = useState("");
   const filteredExpenses = useMemo(
@@ -106,19 +112,25 @@ export function ExpensesWorkspace() {
   // Totals are computed over the whole filtered set, never the visible page.
   const filteredSummary = useMemo(() => summarizeExpenseList(filteredExpenses), [filteredExpenses]);
 
+  // Originals that already have a reversal row (never edited, only flagged here).
+  const reversedIds = useMemo(
+    () => new Set(expenses.filter((e) => e.reversalOf).map((e) => e.reversalOf as string)),
+    [expenses],
+  );
+
   const { monthTotal, cashTotal, byCategory } = useMemo(() => {
     const { from, to } = currentMonthRange();
     const month = expenses.filter((e) => {
       const date = (parseDateKeyLocal(e.expenseDate) ?? new Date(e.createdAt)).getTime();
       return date >= from.getTime() && date < to.getTime();
     });
-    const total = month.reduce((sum, e) => sum + e.amount, 0);
+    const total = month.reduce((sum, e) => sum + signedExpenseAmount(e), 0);
     const cash = month
       .filter((e) => e.paymentMethod === "cash")
-      .reduce((sum, e) => sum + e.amount, 0);
+      .reduce((sum, e) => sum + signedExpenseAmount(e), 0);
     const by = new Map<ExpenseCategory, number>();
     for (const e of month)
-      by.set(e.category, (by.get(e.category) ?? 0) + e.amount);
+      by.set(e.category, (by.get(e.category) ?? 0) + signedExpenseAmount(e));
     return {
       monthTotal: roundMoney(total),
       cashTotal: roundMoney(cash),
@@ -161,6 +173,31 @@ export function ExpensesWorkspace() {
     }
   }
 
+  async function handleReverse() {
+    if (!reverseTarget) return;
+    if (!reverseReason.trim()) {
+      push(t("expenses.reverseReasonRequired"), "error");
+      return;
+    }
+    setReversing(true);
+    try {
+      await reverseExpense({ expenseId: reverseTarget.id, reason: reverseReason });
+      push(t("expenses.reversedToast"));
+      setReverseTarget(null);
+      setReverseReason("");
+    } catch (error) {
+      push(getServiceErrorMessage(error, t, t("expenses.reverseFailed")), "error");
+    } finally {
+      setReversing(false);
+    }
+  }
+
+  function expenseStatus(row: Expense): string {
+    if (row.reversalOf) return t("expenses.statusReversal");
+    if (reversedIds.has(row.id)) return t("expenses.statusReversed");
+    return t("expenses.statusActive");
+  }
+
   function exportExpensesCsv() {
     const stamp = new Date().toISOString().slice(0, 10);
     downloadCSV(
@@ -170,7 +207,9 @@ export function ExpensesWorkspace() {
         { header: t("expenses.colCategory"), value: (row) => t(categoryKey(row.category)) },
         { header: t("expenses.colPayee"), value: (row) => row.payee ?? "" },
         { header: t("expenses.note"), value: (row) => row.note ?? "" },
-        { header: t("expenses.colAmount"), value: (row) => row.amount },
+        { header: t("expenses.colAmount"), value: (row) => signedExpenseAmount(row) },
+        { header: t("expenses.colStatus"), value: (row) => expenseStatus(row) },
+        { header: t("expenses.reversalOfRef"), value: (row) => row.reversalOf ?? "" },
         { header: t("expenses.colMethod"), value: (row) => t(methodKey(row.paymentMethod)) },
         { header: t("expenses.colShift"), value: (row) => row.shiftId ?? "" },
         { header: t("sync.status"), value: (row) => row.syncStatus ?? "synced" },
@@ -218,7 +257,7 @@ export function ExpensesWorkspace() {
         header: t("expenses.colAmount"),
         cell: ({ row }) => (
           <span className="font-semibold tabular-nums text-slate-800" dir="ltr">
-            {formatCurrency(row.original.amount, currency)}
+            {formatCurrency(signedExpenseAmount(row.original), currency)}
           </span>
         ),
       },
@@ -241,12 +280,42 @@ export function ExpensesWorkspace() {
         ),
       },
       {
+        id: "status",
+        header: t("expenses.colStatus"),
+        cell: ({ row }) => {
+          const reversal = Boolean(row.original.reversalOf);
+          const reversed = reversedIds.has(row.original.id);
+          if (!reversal && !reversed) return null;
+          return (
+            <span className="inline-flex items-center rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">
+              {expenseStatus(row.original)}
+            </span>
+          );
+        },
+      },
+      {
         accessorKey: "syncStatus",
         header: t("sync.status"),
         cell: ({ row }) => <RecordSyncBadge status={row.original.syncStatus} />,
       },
+      {
+        id: "actions",
+        header: "",
+        enableSorting: false,
+        cell: ({ row }) =>
+          canVoid && !row.original.reversalOf && !reversedIds.has(row.original.id) ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => setReverseTarget(row.original)}
+            >
+              {t("expenses.reverse")}
+            </Button>
+          ) : null,
+      },
     ],
-    [t, currency],
+    [t, currency, canVoid, reversedIds],
   );
 
   return (
@@ -526,6 +595,50 @@ export function ExpensesWorkspace() {
             />
           </label>
         </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(reverseTarget)}
+        onClose={() => (reversing ? undefined : setReverseTarget(null))}
+        title={t("expenses.reverseTitle")}
+        description={
+          reverseTarget
+            ? t("expenses.reverseDesc", {
+                amount: formatCurrency(reverseTarget.amount, currency),
+                payee: reverseTarget.payee || t(categoryKey(reverseTarget.category)),
+              })
+            : ""
+        }
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setReverseTarget(null)}
+              disabled={reversing}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={handleReverse}
+              disabled={reversing || !reverseReason.trim()}
+              loading={reversing}
+            >
+              {t("expenses.reverseConfirm")}
+            </Button>
+          </>
+        }
+      >
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-medium text-slate-700">{t("expenses.reverseReason")}</span>
+          <Input
+            value={reverseReason}
+            onChange={(e) => setReverseReason(e.target.value)}
+            placeholder={t("expenses.reverseReasonPlaceholder")}
+          />
+        </label>
       </Modal>
     </PageShell>
   );

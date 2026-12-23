@@ -7,6 +7,7 @@ import type {
   Shift,
   SupplierPayment,
 } from '@/types/domain';
+import { signedExpenseAmount } from '@/lib/utils/expense-amount';
 import { netSplitField, normalizeBillSplit } from '@/lib/utils/bill-split';
 import { MONEY_EPSILON, roundMoney } from '@/lib/utils/money';
 
@@ -175,7 +176,7 @@ export function buildCashDrawerReconciliation(
   const expenseCashOut = roundMoney(
     input.expenses
       .filter((expense) => expense.paymentMethod === 'cash')
-      .reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0),
+      .reduce((sum, expense) => sum + signedExpenseAmount(expense), 0),
   );
 
   let manualCashIn = 0;

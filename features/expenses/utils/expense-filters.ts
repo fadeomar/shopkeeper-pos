@@ -1,3 +1,4 @@
+import { signedExpenseAmount, expenseCountDelta } from '@/lib/utils/expense-amount';
 import type { Expense, ExpenseCategory, ExpensePaymentMethod } from '@/types/domain';
 import { recordDateKey } from '@/lib/utils/date';
 import { roundMoney } from '@/lib/utils/money';
@@ -57,23 +58,26 @@ export function summarizeExpenseList(rows: Expense[]): ExpenseListSummary {
   let total = 0;
   const unassigned = { count: 0, total: 0 };
   for (const e of rows) {
-    const amount = Number(e.amount) || 0;
+    const amount = signedExpenseAmount(e);
+    const delta = expenseCountDelta(e);
     total += amount;
     const key = normalizeBeneficiary(e.payee);
     if (!key) {
-      unassigned.count += 1;
+      unassigned.count += delta;
       unassigned.total = roundMoney(unassigned.total + amount);
       continue;
     }
     const row = map.get(key) ?? { key, name: (e.payee ?? '').trim().replace(/\s+/g, ' '), count: 0, total: 0 };
-    row.count += 1;
+    row.count += delta;
     row.total = roundMoney(row.total + amount);
     map.set(key, row);
   }
   return {
     total: roundMoney(total),
-    count: rows.length,
-    byBeneficiary: Array.from(map.values()).sort((a, b) => b.total - a.total),
+    count: Math.max(0, rows.reduce((n, e) => n + expenseCountDelta(e), 0)),
+    byBeneficiary: Array.from(map.values())
+      .filter((row) => row.count > 0 || Math.abs(row.total) > 0.005)
+      .sort((a, b) => b.total - a.total),
     unassigned,
   };
 }

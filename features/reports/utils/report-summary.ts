@@ -1,3 +1,4 @@
+import { signedExpenseAmount, expenseCountDelta } from '@/lib/utils/expense-amount';
 import type { Bill, BillItem, BillItemCostAllocation, CashMovement, Expense, ExpenseCategory, PaymentMethod, Product, ProductSaleType, Purchase, SupplierPayment } from '@/types/domain';
 import { getBillNetItemCount, getBillNetProfit, getBillNetTotal } from '@/features/bills/utils/bill-summary';
 import { calculateBillItemNetContribution, calculateLineProfit, calculateLineSubtotal } from '@/lib/utils/calculations';
@@ -406,7 +407,7 @@ export function summarizeReportExpenses(expenses: Expense[]) {
   let total = 0;
   let cashPaidOut = 0;
   for (const e of expenses) {
-    const amount = Number(e.amount) || 0;
+    const amount = signedExpenseAmount(e);
     total += amount;
     if (e.paymentMethod === 'cash') cashPaidOut += amount;
     byCategory.set(e.category, (byCategory.get(e.category) ?? 0) + amount);
@@ -415,7 +416,7 @@ export function summarizeReportExpenses(expenses: Expense[]) {
   return {
     total: roundMoney(total),
     cashPaidOut: roundMoney(cashPaidOut),
-    expenseCount: expenses.length,
+    expenseCount: Math.max(0, expenses.reduce((n, e) => n + expenseCountDelta(e), 0)),
     byCategory: Array.from(byCategory.entries())
       .map(([category, amount]) => ({ category, amount: roundMoney(amount) }))
       .sort((a, b) => b.amount - a.amount),

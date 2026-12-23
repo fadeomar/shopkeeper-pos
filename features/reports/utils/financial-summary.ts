@@ -1,3 +1,4 @@
+import { signedExpenseAmount, expenseCountDelta } from '@/lib/utils/expense-amount';
 import type { Bill, CustomerPayment, Expense, Purchase, SupplierPayment } from '@/types/domain';
 import { getBillNetProfit, getBillNetTotal } from '@/features/bills/utils/bill-summary';
 import { netSplitField, normalizeBillSplit } from '@/lib/utils/bill-split';
@@ -172,7 +173,7 @@ export function buildFinancialSummary(input: FinancialSummaryInput): FinancialSu
   let operatingExpenses = 0;
   const expensePayments = emptyMethodTotals();
   for (const e of input.expenses) {
-    const amount = Number(e.amount) || 0;
+    const amount = signedExpenseAmount(e);
     operatingExpenses += amount;
     // 'credit' = recognised but not yet paid: no money has moved.
     if (e.paymentMethod === 'cash') add(expensePayments, 'cash', amount);
@@ -216,7 +217,7 @@ export function buildFinancialSummary(input: FinancialSummaryInput): FinancialSu
       costOfGoodsSold: cogs,
       grossProfit,
       operatingExpenses: roundMoney(operatingExpenses),
-      expenseCount: input.expenses.length,
+      expenseCount: Math.max(0, input.expenses.reduce((n, e) => n + expenseCountDelta(e), 0)),
       netOperatingProfit: roundMoney(grossProfit - operatingExpenses),
       grossMarginPct: netSales > 0 ? roundMoney((grossProfit / netSales) * 100) : 0,
     },

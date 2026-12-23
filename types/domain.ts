@@ -795,6 +795,7 @@ export type AuditAction =
   | 'cash_in'
   | 'cash_out'
   | 'expense_create'
+  | 'expense_reverse'
   | 'open'
   | 'close'
   | 'approve'
@@ -894,6 +895,12 @@ export interface Expense {
   cashierName?: string;
   /** Optional date the expense applies to (e.g. rent for which month). Defaults to createdAt's date. */
   expenseDate?: string;
+  /**
+   * Set on a REVERSAL row only: the id of the expense it cancels. The original
+   * is never changed. Totals treat a reversal as a negative expense; the
+   * reason is stored in `note`. See lib/utils/expense-amount.ts.
+   */
+  reversalOf?: string;
   createdAt: string;
   syncStatus?: SyncStatus;
   syncedAt?: string;

@@ -174,6 +174,20 @@ export interface TranslationDict {
     catTax: string;
     catFees: string;
     catMeals: string;
+    reverse: string;
+    reverseTitle: string;
+    reverseDesc: string;
+    reverseReason: string;
+    reverseReasonPlaceholder: string;
+    reverseReasonRequired: string;
+    reverseConfirm: string;
+    reversedToast: string;
+    reverseFailed: string;
+    colStatus: string;
+    statusActive: string;
+    statusReversed: string;
+    statusReversal: string;
+    reversalOfRef: string;
     filteredTotal: string;
     byBeneficiary: string;
     noBeneficiary: string;
@@ -289,6 +303,7 @@ export interface TranslationDict {
     actResetLink: string;
     actResolveConflict: string;
     actPriceChange: string;
+    actExpenseReverse: string;
     actOpeningBalance: string;
   };
   sidebar: { title: string; subtitle: string };
@@ -1831,6 +1846,9 @@ export interface TranslationDict {
     CUSTOMER_REQUIRED: string;
     SUPPLIER_REQUIRED: string;
     PAYMENT_AMOUNT_INVALID: string;
+    EXPENSE_NOT_REVERSIBLE: string;
+    EXPENSE_ALREADY_REVERSED: string;
+    EXPENSE_REVERSAL_REASON_REQUIRED: string;
     OPENING_BALANCE_ALREADY_SET: string;
     OPENING_BALANCE_INVALID: string;
     // Import

@@ -6,6 +6,9 @@ import { AppError, AppErrorCode } from '@/lib/errors/app-error';
 import { SETTINGS_ID } from '@/lib/db/repositories';
 import { buildSyncQueueItem } from '@/lib/services/sync-queue-service';
 import { logAudit } from '@/lib/services/audit-service';
+import { assertPermission } from '@/lib/services/permission-service';
+import { recordDateKey } from '@/lib/utils/date';
+import { signedExpenseAmount, reversalIdFor } from '@/lib/utils/expense-amount';
 import type { Expense, ExpenseCategory, ExpensePaymentMethod } from '@/types/domain';
 import { assertSubscriptionCanWrite } from '@/lib/services/subscription-service';
 
@@ -127,6 +130,85 @@ export async function getShiftCashExpensesTotal(shiftId: string): Promise<number
   return roundMoney(
     rows
       .filter((r) => r.paymentMethod === 'cash')
-      .reduce((sum, r) => sum + r.amount, 0),
+      .reduce((sum, r) => sum + signedExpenseAmount(r), 0),
   );
+}
+
+export interface ReverseExpenseInput {
+  expenseId: string;
+  /** Required: why the expense is being cancelled. Stored on the reversal and in the audit log. */
+  reason: string;
+}
+
+/**
+ * Cancel an expense by appending a reversal row. The original is never edited
+ * or deleted. The reversal copies the original's amount, method, category,
+ * beneficiary and report date, so reports net the pair to zero in the same
+ * period exactly once. A cash reversal puts the money back into the drawer of
+ * the CURRENT open shift (never a closed one). To correct a wrong amount,
+ * reverse it and record the right expense.
+ *
+ * Idempotent: the reversal id is derived from the original, so a double click
+ * or a second device cannot create a second reversal.
+ */
+export async function reverseExpense(input: ReverseExpenseInput): Promise<Expense> {
+  await assertSubscriptionCanWrite();
+  await assertPermission('canVoid');
+  const reason = input.reason?.trim();
+  if (!reason) throw new AppError(AppErrorCode.EXPENSE_REVERSAL_REASON_REQUIRED);
+
+  const [settings, activeShift] = await Promise.all([
+    db.settings.get(SETTINGS_ID),
+    db.shifts.where('status').equals('open').first(),
+  ]);
+
+  const reversal = await db.transaction('rw', [db.expenses, db.syncQueue], async () => {
+    const original = await db.expenses.get(input.expenseId);
+    if (!original || original.reversalOf) {
+      throw new AppError(AppErrorCode.EXPENSE_NOT_REVERSIBLE);
+    }
+    if (await db.expenses.get(reversalIdFor(original.id))) {
+      throw new AppError(AppErrorCode.EXPENSE_ALREADY_REVERSED);
+    }
+    if (settings?.requireShift && original.paymentMethod === 'cash' && !activeShift) {
+      throw new AppError(AppErrorCode.SHIFT_REQUIRED_FOR_CASH_ACTION);
+    }
+
+    const row: Expense = {
+      id: reversalIdFor(original.id),
+      category: original.category,
+      amount: original.amount,
+      paymentMethod: original.paymentMethod,
+      payee: original.payee,
+      note: reason,
+      cashierName: original.cashierName,
+      // Same report day as the original so the pair always nets in one period.
+      expenseDate: original.expenseDate || recordDateKey(original.createdAt),
+      reversalOf: original.id,
+      shiftId: activeShift?.id,
+      createdAt: nowIso(),
+      syncStatus: 'pending',
+    };
+    await db.expenses.add(row);
+    await db.syncQueue.put(
+      buildSyncQueueItem({ entity: 'expense', entityId: row.id, operation: 'create' }),
+    );
+    return row;
+  });
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('shopkeeper:sync-requested'));
+  }
+
+  void logAudit({
+    category: 'expense',
+    action: 'expense_reverse',
+    entityId: reversal.reversalOf,
+    entityLabel: `${reversal.category}${reversal.payee ? ` — ${reversal.payee}` : ''}`,
+    summary: `${reversal.amount} (${reversal.paymentMethod}) reversal ${reversal.id}`,
+    reason,
+    shiftId: reversal.shiftId,
+  });
+
+  return reversal;
 }
