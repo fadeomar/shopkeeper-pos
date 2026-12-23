@@ -30,7 +30,8 @@ export interface MovementQuery {
  *  - product name / barcode / category -> indexed lookup by productId
  *  - invoice or purchase number, note text -> note scan (only for text >= 2 chars)
  *  - supplier name -> purchases by supplier, then indexed lookup by referenceId
- * Results are capped (default 1000, newest first) to keep low-powered devices responsive.
+ * Results are returned newest first, at most `limit` rows (default 1000) so a low-powered
+ * device stays responsive; the screen asks for `limit + 1` to know whether to offer "show more".
  */
 export async function queryStockMovements(query: MovementQuery, products: Product[]): Promise<StockMovement[]> {
   const limit = query.limit ?? 1000;
@@ -55,7 +56,9 @@ export async function queryStockMovements(query: MovementQuery, products: Produc
   if (query.productId) {
     take(await db.stockMovements.where('productId').equals(query.productId).toArray());
   } else if (!q) {
-    take(await db.stockMovements.orderBy('createdAt').reverse().limit(limit * 3).toArray());
+    // Newest first through the date index, applying the type/date filter BEFORE the
+    // limit, so an old match is never hidden behind newer non-matching rows.
+    take(await db.stockMovements.orderBy('createdAt').reverse().filter(inRange).limit(limit).toArray());
   } else {
     const ids = matchProductIds(products, q);
     if (ids.length) take(await db.stockMovements.where('productId').anyOf(ids).toArray());

@@ -79,6 +79,7 @@ export function InventoryWorkspace() {
   const [movementFrom, setMovementFrom] = useState("");
   const [movementTo, setMovementTo] = useState("");
   // Product lookup (also narrows the movement history below it).
+  const [movementLimit, setMovementLimit] = useState(MOVEMENT_LIMIT);
   const [lookupProductId, setLookupProductId] = useState("");
   const [lookupRange, setLookupRange] = useState<ReportRange>("today");
   const [lookupFrom, setLookupFrom] = useState("");
@@ -99,13 +100,20 @@ export function InventoryWorkspace() {
               type: movementType,
               from: movementFrom,
               to: movementTo,
-              limit: MOVEMENT_LIMIT,
+              // one extra row tells us whether there is more to show
+              limit: movementLimit + 1,
             },
             products,
           )
         : Promise.resolve([] as StockMovement[]),
-    [products, debouncedText, lookupProductId, movementType, movementFrom, movementTo],
+    [products, debouncedText, lookupProductId, movementType, movementFrom, movementTo, movementLimit],
   );
+  const hasMoreMovements = (movements?.length ?? 0) > movementLimit;
+  const visibleMovements = useMemo(() => (movements ?? []).slice(0, movementLimit), [movements, movementLimit]);
+  // A new search starts again from the first page.
+  useEffect(() => {
+    setMovementLimit(MOVEMENT_LIMIT);
+  }, [debouncedText, lookupProductId, movementType, movementFrom, movementTo]);
   const lookupProduct = useMemo(
     () => (products ?? []).find((p) => p.id === lookupProductId),
     [products, lookupProductId],
@@ -549,12 +557,13 @@ export function InventoryWorkspace() {
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>
-            {movements
-              ? movements.length >= MOVEMENT_LIMIT
-                ? t("inventory.movementCapped", { count: String(MOVEMENT_LIMIT) })
-                : t("inventory.movementCount", { count: String(movements.length) })
-              : null}
+            {movements ? t("inventory.movementCount", { count: String(visibleMovements.length) }) : null}
           </span>
+          {hasMoreMovements && (
+            <Button type="button" variant="secondary" onClick={() => setMovementLimit((n) => n + MOVEMENT_LIMIT)}>
+              {t("inventory.movementShowMore")}
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"
@@ -574,7 +583,7 @@ export function InventoryWorkspace() {
       <DataTable
         columns={movementColumns}
         enableGlobalSearch={false}
-        data={movements ?? []}
+        data={visibleMovements}
         title={t("inventory.movementHistory")}
         description={t("inventory.movementHistoryDesc")}
         loading={!movements}

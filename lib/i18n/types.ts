@@ -550,6 +550,7 @@ export interface TranslationDict {
     movementAllTypes: string;
     movementReset: string;
     movementCount: string;
+    movementShowMore: string;
     movementCapped: string;
     movementNoMatches: string;
     lookupTitle: string;

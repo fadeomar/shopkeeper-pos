@@ -121,4 +121,20 @@ describe('product activity (INV-001)', () => {
     expect(a.grossProfit).toBe(63);
     expect(a.invoiceCount).toBe(1);
   });
+
+  it('a type/date filter is applied before the limit, so an old match is not hidden behind newer rows', async () => {
+    const product = await seedProduct({ id: 'p-old', name: 'Old Thing' });
+    await db.stockMovements.bulkAdd([
+      { id: 'old-adj', productId: product.id, movementType: 'adjustment', quantityChange: 1, referenceType: 'manual', referenceId: 'x', createdAt: '2026-01-01T10:00:00.000Z' },
+      ...Array.from({ length: 30 }, (_, n) => ({
+        id: `new-${n}`, productId: product.id, movementType: 'sale' as const, quantityChange: -1, referenceType: 'bill' as const, referenceId: `b${n}`,
+        createdAt: new Date(2026, 5, 1, 0, 0, n).toISOString(),
+      })),
+    ] as never);
+    const rows = await queryStockMovements({ text: '', type: 'adjustment', from: '', to: '', limit: 5 }, [product]);
+    expect(rows.map((m) => m.id)).toEqual(['old-adj']);
+    // paging: limit+1 tells the screen there is more
+    const page = await queryStockMovements({ text: '', type: 'sale', from: '', to: '', limit: 11 }, [product]);
+    expect(page).toHaveLength(11);
+  });
 });
