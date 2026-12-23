@@ -32,6 +32,7 @@ import { formatDateTime, localDateKey, parseDateKeyLocal } from "@/lib/utils/dat
 import { filterExpenseList, summarizeExpenseList } from "@/features/expenses/utils/expense-filters";
 import { RecordSyncBadge } from "@/components/sync/record-sync-badge";
 import { getServiceErrorMessage } from "@/lib/errors/get-error-message";
+import { useShiftLabels } from "@/lib/hooks/use-shift-labels";
 
 const CATEGORIES: ExpenseCategory[] = [
   "rent",
@@ -75,6 +76,7 @@ export function ExpensesWorkspace() {
   const settings = useLiveQuery(() => settingsRepo.get(), []);
 
   const expenses = useLiveQuery(() => listExpenses({}), [], [] as Expense[]);
+  const shiftLabel = useShiftLabels();
   const currency = settings?.currency ?? "ILS";
 
   const [open, setOpen] = useState(false);
@@ -211,7 +213,7 @@ export function ExpensesWorkspace() {
         { header: t("expenses.colStatus"), value: (row) => expenseStatus(row) },
         { header: t("expenses.reversalOfRef"), value: (row) => row.reversalOf ?? "" },
         { header: t("expenses.colMethod"), value: (row) => t(methodKey(row.paymentMethod)) },
-        { header: t("expenses.colShift"), value: (row) => row.shiftId ?? "" },
+        { header: t("expenses.colShift"), value: (row) => (row.shiftId ? shiftLabel(row.shiftId) : "") },
         { header: t("sync.status"), value: (row) => row.syncStatus ?? "synced" },
       ],
       `asas-expenses-${stamp}.csv`,
@@ -274,8 +276,8 @@ export function ExpensesWorkspace() {
         accessorKey: "shiftId",
         header: t("expenses.colShift"),
         cell: ({ row }) => (
-          <span className="font-mono text-[10px] text-slate-400">
-            {row.original.shiftId ?? "—"}
+          <span className="whitespace-nowrap text-xs text-slate-600">
+            {shiftLabel(row.original.shiftId)}
           </span>
         ),
       },
@@ -315,7 +317,7 @@ export function ExpensesWorkspace() {
           ) : null,
       },
     ],
-    [t, currency, canVoid, reversedIds],
+    [t, currency, canVoid, reversedIds, shiftLabel],
   );
 
   return (

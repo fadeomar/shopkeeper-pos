@@ -76,6 +76,7 @@ describe('POS data written by opening balances, expense reversals and return eve
     ['suppliers', 's1', { ...customerWithOpening, id: 's1', name: 'Old Supplier' }],
     ['expenses', 'exp1_rev', reversal],
     ['bills', 'b1', billWithReturns],
+    ['shifts', 'sh1', { id: 'sh1', openedAt: '2026-01-03T00:00:00.000Z', openedByCashierName: 'Sara', openingCash: 0, status: 'closed', expectedCash: 0, countedCash: 0, cashDifference: 0, cancelledAt: '2026-01-03T00:05:00.000Z', cancelledReason: 'opened by mistake', cancelledByName: 'Sara' }],
   ];
 
   for (const [collection, id, data] of cases) {

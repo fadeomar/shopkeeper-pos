@@ -30,6 +30,18 @@ export function channelOf(record: { electronicChannel?: ElectronicChannel }): El
   return record.electronicChannel === 'bank' ? 'bank' : 'card';
 }
 
+/**
+ * Translation key for how a customer/supplier PAYMENT was made, for use as a
+ * readable statement reference (instead of the internal id). Legacy payments
+ * with no method were cash. Returns null for "other" (nothing meaningful to show).
+ */
+export function paymentMethodLabelKey(method: 'cash' | 'card' | 'bank' | 'other' | undefined): string | null {
+  if (method === 'other') return null;
+  if (method === 'card') return 'common.card';
+  if (method === 'bank') return 'common.bank';
+  return 'common.cash';
+}
+
 /** Translation key for how a stored bill/purchase was paid. */
 export function paymentLabelKey(record: {
   paymentMethod: PaymentMethod | string;

@@ -13,7 +13,7 @@ import { PageShell } from "@/components/ui/page-shell";
 import { PageHeader } from "@/components/ui/page-header";
 import { useLocale } from "@/components/providers/locale-context";
 import { usePermissions } from "@/lib/hooks/use-permissions";
-import { formatCurrency } from "@/lib/utils/money";
+import { formatCurrency, MONEY_EPSILON } from "@/lib/utils/money";
 import { formatDateTime, localDateKey } from "@/lib/utils/date";
 import { type ReportRange } from "@/features/reports/utils/report-summary";
 import { buildPeriodReport } from "@/features/reports/utils/period-report";
@@ -377,6 +377,12 @@ export function ZReport() {
           />
         </Section>
         </div>
+
+        {result.drawer.expectedDrawer < -MONEY_EPSILON && (
+          <div role="alert" className="rounded-xl bg-warning-soft border border-warning/20 px-4 py-3 text-sm text-warning">
+            {t("reports.negativeDrawerWarning", { amount: formatCurrency(result.drawer.expectedDrawer, currency) })}
+          </div>
+        )}
 
         {result.reconciliation.issues.length > 0 && (
           <Card className="border-warning/30 bg-warning-soft/50">

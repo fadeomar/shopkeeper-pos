@@ -27,6 +27,7 @@ import { DataTable } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/modal";
 import { OpeningBalanceModal } from "@/components/ledger/opening-balance-modal";
 import { openingBalanceStatementRows } from "@/lib/utils/opening-balance";
+import { paymentMethodLabelKey } from "@/lib/utils/payment-channel";
 import { OpeningBalanceSummary } from "@/components/ledger/opening-balance-summary";
 import { usePermissions } from "@/lib/hooks/use-permissions";
 import { formatCurrency, MONEY_EPSILON } from "@/lib/utils/money";
@@ -107,6 +108,12 @@ export function CustomerLedgerWorkspace() {
   const isOverpayment = overpaymentExtra > MONEY_EPSILON;
   const canSaveCustomer = Boolean(newCustomerName.trim() || newCustomerPhone.trim());
 
+  // A payment's statement reference is how it was paid, not its internal id.
+  const paymentReference = (method: "cash" | "card" | "bank" | "other" | undefined) => {
+    const key = paymentMethodLabelKey(method);
+    return key ? t(key) : "-";
+  };
+
   type CustomerStatementRow = {
     id: string;
     date: string;
@@ -152,7 +159,7 @@ export function CustomerLedgerWorkspace() {
         id: `payment-${payment.id}`,
         date: payment.createdAt,
         type: t("customers.statementPayment"),
-        reference: payment.id,
+        reference: paymentReference(payment.paymentMethod),
         debit: 0,
         credit: Math.max(0, payment.amount),
         note: payment.note,

@@ -460,6 +460,14 @@ export interface Shift {
   countedCash?: number;
   cashDifference?: number;
   closingNotes?: string;
+  /**
+   * Set when an EMPTY shift opened by mistake is cancelled. The shift is kept
+   * (status stays 'closed' so older builds read it as an ordinary closed shift)
+   * and is never deleted; reports and history can tell it apart by these fields.
+   */
+  cancelledAt?: string;
+  cancelledReason?: string;
+  cancelledByName?: string;
   syncStatus?: SyncStatus;
   syncedAt?: string;
   lastSyncError?: string;
@@ -839,7 +847,8 @@ export type AuditAction =
   | 'reset_link'
   | 'resolve_conflict'
   | 'price_change'
-  | 'opening_balance';
+  | 'opening_balance'
+  | 'shift_cancel';
 
 /**
  * Manual cash drawer event — anything that moves cash in or out of the

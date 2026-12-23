@@ -23,7 +23,7 @@ const CATEGORIES: AuditCategory[] = [
 ];
 
 const ACTIONS: AuditAction[] = [
-  'create','update','delete','void','return','payment','stock_adjust','cash_in','cash_out','expense_create','expense_reverse','open','close','approve','reject','deactivate','reactivate','reset_link','resolve_conflict','price_change','opening_balance',
+  'create','update','delete','void','return','payment','stock_adjust','cash_in','cash_out','expense_create','expense_reverse','open','close','approve','reject','deactivate','reactivate','reset_link','resolve_conflict','price_change','opening_balance','shift_cancel',
 ];
 
 function categoryKey(c: AuditCategory): string {

@@ -59,3 +59,37 @@ export function refundLegs(bill: Bill, event: ReturnEvent): { cash: number; elec
     credit: roundMoney(b.creditAmount * f),
   };
 }
+
+/**
+ * What a customer actually paid and got back on a bill with returns. The sale
+ * itself is never rewritten (the invoice snapshot keeps the original totals and
+ * payment split); this only reads it together with the return events.
+ *
+ *   paidAtSale   cash + card/bank legs of the original sale
+ *   refunded     part of the returns paid back through cash/card/bank
+ *   debtReduced  part of the returns that reduced the credit (debt) leg instead
+ *   netPaid      paidAtSale - refunded
+ */
+export function billRefundSummary(bill: Bill): {
+  paidAtSale: number;
+  refunded: number;
+  debtReduced: number;
+  netPaid: number;
+} {
+  const b = normalizeBillSplit(bill);
+  const paidAtSale = roundMoney((Number(b.cashAmount) || 0) + (Number(b.cardAmount) || 0));
+  let refunded = 0;
+  let debtReduced = 0;
+  for (const event of billReturnEvents(bill)) {
+    const legs = refundLegs(bill, event);
+    refunded += legs.cash + legs.electronic;
+    debtReduced += legs.credit;
+  }
+  refunded = roundMoney(refunded);
+  return {
+    paidAtSale,
+    refunded,
+    debtReduced: roundMoney(debtReduced),
+    netPaid: roundMoney(paidAtSale - refunded),
+  };
+}

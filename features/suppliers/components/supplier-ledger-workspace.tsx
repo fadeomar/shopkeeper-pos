@@ -34,6 +34,7 @@ import { netSplitField, normalizeBillSplit } from "@/lib/utils/bill-split";
 import { RecordSyncBadge } from "@/components/sync/record-sync-badge";
 import { settingsRepo, supplierRepo } from "@/lib/db/repositories";
 import { createId } from "@/lib/utils/id";
+import { paymentMethodLabelKey } from "@/lib/utils/payment-channel";
 import { normalizePhone } from "@/lib/utils/customer-key";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Building2, CheckCircle2, Phone } from "lucide-react";
@@ -74,6 +75,12 @@ export function SupplierLedgerWorkspace() {
       : 0;
   const isOverpayment = overpaymentExtra > MONEY_EPSILON;
   const canSaveSupplier = Boolean(newSupplierName.trim() || newSupplierPhone.trim());
+
+  // A payment's statement reference is how it was paid, not its internal id.
+  const paymentReference = (method: "cash" | "card" | "bank" | "other" | undefined) => {
+    const key = paymentMethodLabelKey(method);
+    return key ? t(key) : "-";
+  };
 
   type SupplierStatementRow = {
     id: string;
@@ -120,7 +127,7 @@ export function SupplierLedgerWorkspace() {
         id: `payment-${payment.id}`,
         date: payment.createdAt,
         type: t("suppliers.statementPayment"),
-        reference: payment.id,
+        reference: paymentReference(payment.paymentMethod),
         debit: 0,
         credit: Math.max(0, payment.amount),
         note: payment.note,

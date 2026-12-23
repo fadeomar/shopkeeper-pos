@@ -12,6 +12,7 @@ import { formatDateTime } from "@/lib/utils/date";
 import { getBillNetTotal } from "@/features/bills/utils/bill-summary";
 import { buildReceiptText } from "@/features/bills/utils/receipt-format";
 import { normalizeBillSplit } from "@/lib/utils/bill-split";
+import { billRefundSummary } from "@/lib/utils/bill-returns";
 import type { Bill, BillItem, Settings } from "@/types/domain";
 
 export function ReceiptView({
@@ -30,6 +31,10 @@ export function ReceiptView({
   const paymentLabel = t(paymentLabelKey(bill) as Parameters<typeof t>[0]);
 
   const billWithSplit = useMemo(() => normalizeBillSplit(bill) as Bill, [bill]);
+  const refund = useMemo(
+    () => ((bill.returnedAmount ?? 0) > 0 ? billRefundSummary(bill) : null),
+    [bill],
+  );
   const splitMethodCount =
     (billWithSplit.cashAmount > 0 ? 1 : 0) +
     (billWithSplit.cardAmount > 0 ? 1 : 0) +
@@ -67,6 +72,10 @@ export function ReceiptView({
           thankYou: t("bills.thankYou"),
           walkin: t("common.walkin"),
           paymentMethod: paymentLabel,
+          paidAtSale: t("bills.paidAtSale"),
+          refundedToCustomer: t("bills.refundedToCustomer"),
+          debtReduced: t("bills.debtReduced"),
+          netPaid: t("bills.netPaid"),
         },
       }),
     [bill, items, settings, t, paymentLabel],
@@ -241,13 +250,31 @@ export function ReceiptView({
             </div>
           )}
           <div className="flex justify-between text-slate-600">
-            <span>{t("bills.paid")}</span>
+            <span>{refund ? t("bills.paidAtSale") : t("bills.paid")}</span>
             <span>{formatCurrency(bill.paidAmount, currency)}</span>
           </div>
           <div className="flex justify-between text-slate-600">
             <span>{t("bills.change")}</span>
             <span>{formatCurrency(bill.changeAmount, currency)}</span>
           </div>
+          {refund && (
+            <div className="mt-1 space-y-1 border-t border-dashed border-slate-300 pt-2">
+              <div className="flex justify-between text-slate-600">
+                <span>{t("bills.refundedToCustomer")}</span>
+                <span>-{formatCurrency(refund.refunded, currency)}</span>
+              </div>
+              {refund.debtReduced > 0 && (
+                <div className="flex justify-between text-slate-600">
+                  <span>{t("bills.debtReduced")}</span>
+                  <span>-{formatCurrency(refund.debtReduced, currency)}</span>
+                </div>
+              )}
+              <div className="flex justify-between font-bold">
+                <span>{t("bills.netPaid")}</span>
+                <span>{formatCurrency(refund.netPaid, currency)}</span>
+              </div>
+            </div>
+          )}
         </div>
 
         <p className="mt-5 text-center text-xs font-medium text-slate-500">

@@ -73,13 +73,16 @@ export function entryKey(entry: OpeningBalanceEntry): string {
 /** The history of a record, including a pre-versioning amount as its own entry. */
 export function historyOf(record: OpeningBalanceFields): OpeningBalanceEntry[] {
   const history = record.openingBalanceHistory ?? [];
-  if (history.length === 0 && record.openingBalance !== undefined) {
+  // A bare amount counts as an entry only when it carries the date it was
+  // recorded for. A ledger row defaults the amount to 0 with no date when
+  // nothing was ever entered: that must not become a made-up 1970 entry.
+  if (history.length === 0 && record.openingBalance !== undefined && record.openingBalanceDate) {
     return [{
       version: 1,
       amount: record.openingBalance,
-      asOfDate: record.openingBalanceDate ?? '1970-01-01',
+      asOfDate: record.openingBalanceDate,
       note: record.openingBalanceNote,
-      recordedAt: record.openingBalanceRecordedAt ?? '1970-01-01T00:00:00.000Z',
+      recordedAt: record.openingBalanceRecordedAt ?? `${record.openingBalanceDate}T00:00:00.000Z`,
     }];
   }
   return history;

@@ -304,6 +304,7 @@ export interface TranslationDict {
     actResolveConflict: string;
     actPriceChange: string;
     actExpenseReverse: string;
+    actShiftCancel: string;
     actOpeningBalance: string;
   };
   sidebar: { title: string; subtitle: string };
@@ -745,6 +746,20 @@ export interface TranslationDict {
     averageBill: string;
     cashExpected: string;
     customerPaymentsCashIn: string;
+    groupSales: string;
+    groupMoney: string;
+    groupPurchases: string;
+    groupBalances: string;
+    grossSalesHelper: string;
+    totalSalesHelper: string;
+    customerPaymentsHelper: string;
+    expectedDrawerCash: string;
+    expectedDrawerHelper: string;
+    negativeDrawerWarning: string;
+    outstandingCustomers: string;
+    outstandingSuppliers: string;
+    outstandingHelper: string;
+    creditPeriodNote: string;
     purchaseCost: string;
     purchaseCount: string;
     cashPaidOut: string;
@@ -1055,6 +1070,10 @@ export interface TranslationDict {
     returnedAmount: string;
     returnedProfit: string;
     netTotal: string;
+    paidAtSale: string;
+    refundedToCustomer: string;
+    debtReduced: string;
+    netPaid: string;
     netProfit: string;
     reasonPlaceholder: string;
   };
@@ -1615,6 +1634,18 @@ export interface TranslationDict {
     openedAlready: string;
     openShiftSuccess: string;
     openShiftFailed: string;
+    confirmOpenTitle: string;
+    confirmOpenDesc: string;
+    confirmOpenCta: string;
+    cancelShift: string;
+    cancelShiftTitle: string;
+    cancelShiftDesc: string;
+    cancelShiftReason: string;
+    cancelReasonRequired: string;
+    cancelShiftConfirm: string;
+    cancelledToast: string;
+    cancelFailed: string;
+    statusCancelled: string;
     closeShiftSuccess: string;
     closeShiftFailed: string;
     shiftStatusOpen: string;
@@ -1851,6 +1882,9 @@ export interface TranslationDict {
     SHIFT_COUNTED_CASH_NEGATIVE: string;
     SHIFT_NOT_FOUND: string;
     SHIFT_ALREADY_CLOSED: string;
+    SHIFT_CANCEL_REASON_REQUIRED: string;
+    SHIFT_HAS_ACTIVITY: string;
+    SHIFT_ALREADY_CANCELLED: string;
     // Stock / inventory
     STOCK_ADJ_ZERO_OR_WHOLE: string;
     STOCK_ADJ_NEGATIVE_RESULT: string;

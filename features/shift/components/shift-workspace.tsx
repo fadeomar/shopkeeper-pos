@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getServiceErrorMessage } from "@/lib/errors/get-error-message";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db/schema";
 import { settingsRepo } from "@/lib/db/repositories";
 import {
+  cancelEmptyShift,
   closeShift,
   computeExpectedCash,
   getActiveShift,
@@ -24,6 +25,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { DataTable, useDataTableLabels } from "@/components/ui/data-table";
 import { useToast } from "@/components/ui/toast";
 import { useLocale } from "@/components/providers/locale-context";
+import { usePermissions } from "@/lib/hooks/use-permissions";
 import { PageShell } from "@/components/ui/page-shell";
 import { PageHeader } from "@/components/ui/page-header";
 import { formatCurrency, MONEY_EPSILON } from "@/lib/utils/money";
@@ -112,6 +114,15 @@ export function ShiftWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings?.cashierName]);
   const [submittingOpen, setSubmittingOpen] = useState(false);
+  // Synchronous guard: state updates are async, so a fast double click could
+  // otherwise submit twice before the button disables.
+  const openingRef = useRef(false);
+  const [confirmOpenDialog, setConfirmOpenDialog] = useState(false);
+  const { canVoid } = usePermissions();
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelling, setCancelling] = useState(false);
+  const cancellingRef = useRef(false);
 
   const [closeDialogOpen, setCloseDialogOpen] = useState(false);
   const [countedCash, setCountedCash] = useState<number>(0);
@@ -153,6 +164,14 @@ export function ShiftWorkspace() {
     cashExpensesTotal,
   } = cashSummary;
   const expectedCash = activeShift ? cashSummary.expectedCash : 0;
+  // A shift can only be cancelled while nothing at all was recorded against it.
+  const activeShiftIsEmpty =
+    (activeShiftBills ?? []).length === 0 &&
+    (activeShiftPurchases ?? []).length === 0 &&
+    (activeShiftSupplierPayments ?? []).length === 0 &&
+    (activeShiftCustomerPayments ?? []).length === 0 &&
+    (activeShiftCashMovements ?? []).length === 0 &&
+    (activeShiftExpenses ?? []).length === 0;
 
   // Used inside the close dialog to show live counted vs expected diff while
   // the cashier is typing.
@@ -173,6 +192,12 @@ export function ShiftWorkspace() {
         cell: ({ row }) => (
           <span className="whitespace-nowrap text-slate-700">
             {formatDateTime(row.original.openedAt)}
+            {row.original.cancelledAt && (
+              <span className="block whitespace-normal text-[11px] font-medium text-warning">
+                {t("shift.statusCancelled")}
+                {row.original.cancelledReason ? `: ${row.original.cancelledReason}` : ""}
+              </span>
+            )}
           </span>
         ),
       },
@@ -247,19 +272,23 @@ export function ShiftWorkspace() {
     [currency, t],
   );
 
+  const resolvedCashierName = (
+    cashierName ||
+    settings?.cashierName ||
+    t("common.owner")
+  ).trim();
+
   async function handleOpenShift() {
-    if (submittingOpen) return;
+    if (openingRef.current) return;
+    openingRef.current = true;
     setSubmittingOpen(true);
     try {
       await openShift({
         openingCash: openingCash || 0,
-        cashierName: (
-          cashierName ||
-          settings?.cashierName ||
-          t("common.owner")
-        ).trim(),
+        cashierName: resolvedCashierName,
         notes: openNotes,
       });
+      setConfirmOpenDialog(false);
       setOpeningCash(0);
       setOpenNotes("");
       setCashierName("");
@@ -270,7 +299,29 @@ export function ShiftWorkspace() {
         "error",
       );
     } finally {
+      openingRef.current = false;
       setSubmittingOpen(false);
+    }
+  }
+
+  async function handleCancelShift() {
+    if (!activeShift || cancellingRef.current) return;
+    if (!cancelReason.trim()) {
+      push(t("shift.cancelReasonRequired"), "error");
+      return;
+    }
+    cancellingRef.current = true;
+    setCancelling(true);
+    try {
+      await cancelEmptyShift({ shiftId: activeShift.id, reason: cancelReason });
+      setCancelDialogOpen(false);
+      setCancelReason("");
+      push(t("shift.cancelledToast"));
+    } catch (error) {
+      push(getServiceErrorMessage(error, t, t("shift.cancelFailed")), "error");
+    } finally {
+      cancellingRef.current = false;
+      setCancelling(false);
     }
   }
 
@@ -360,7 +411,7 @@ export function ShiftWorkspace() {
           <div className="flex justify-end">
             <Button
               type="button"
-              onClick={handleOpenShift}
+              onClick={() => setConfirmOpenDialog(true)}
               disabled={submittingOpen}
             >
               {t("shift.openShiftCta")}
@@ -380,16 +431,27 @@ export function ShiftWorkspace() {
                 {t("shift.openedBy")}: {activeShift.openedByCashierName}
               </p>
             </div>
-            <Button
-              type="button"
-              variant="danger"
-              onClick={() => {
-                setCountedCash(expectedCash);
-                setCloseDialogOpen(true);
-              }}
-            >
-              {t("shift.closeShift")}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {canVoid && activeShiftIsEmpty && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setCancelDialogOpen(true)}
+                >
+                  {t("shift.cancelShift")}
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="danger"
+                onClick={() => {
+                  setCountedCash(expectedCash);
+                  setCloseDialogOpen(true);
+                }}
+              >
+                {t("shift.closeShift")}
+              </Button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -518,6 +580,80 @@ export function ShiftWorkspace() {
           />
         )}
       </Card>
+
+      {/* ── Confirm-open dialog ───────────────────────────────────────── */}
+      <Modal
+        open={confirmOpenDialog}
+        title={t("shift.confirmOpenTitle")}
+        description={t("shift.confirmOpenDesc")}
+        onClose={() => {
+          if (!submittingOpen) setConfirmOpenDialog(false);
+        }}
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setConfirmOpenDialog(false)}
+              disabled={submittingOpen}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button type="button" onClick={handleOpenShift} disabled={submittingOpen}>
+              {t("shift.confirmOpenCta")}
+            </Button>
+          </>
+        }
+      >
+        <dl className="grid grid-cols-2 gap-3 text-sm">
+          <div>
+            <dt className="text-xs font-medium text-slate-500">{t("shift.cashierName")}</dt>
+            <dd className="mt-0.5 font-semibold text-slate-900">{resolvedCashierName}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-medium text-slate-500">{t("shift.openingCash")}</dt>
+            <dd className="mt-0.5 font-semibold tabular-nums text-slate-900" dir="ltr">
+              {formatCurrency(openingCash || 0, currency)}
+            </dd>
+          </div>
+        </dl>
+      </Modal>
+
+      {/* ── Cancel-empty-shift dialog ─────────────────────────────────── */}
+      <Modal
+        open={cancelDialogOpen}
+        title={t("shift.cancelShiftTitle")}
+        description={t("shift.cancelShiftDesc")}
+        onClose={() => {
+          if (!cancelling) setCancelDialogOpen(false);
+        }}
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setCancelDialogOpen(false)}
+              disabled={cancelling}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button type="button" variant="danger" onClick={handleCancelShift} disabled={cancelling}>
+              {t("shift.cancelShiftConfirm")}
+            </Button>
+          </>
+        }
+      >
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-slate-600 uppercase tracking-wide">
+            {t("shift.cancelShiftReason")}
+          </span>
+          <Input
+            value={cancelReason}
+            onChange={(e) => setCancelReason(e.target.value)}
+            required
+          />
+        </label>
+      </Modal>
 
       {/* ── Close-shift dialog ────────────────────────────────────────── */}
       <Modal

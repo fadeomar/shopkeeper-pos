@@ -61,7 +61,10 @@ export function buildPeriodReport(data: PeriodReportData, filters: ReportFilters
 
   // A shift can open before midnight and still hold today's records: count any
   // shift that overlaps the window.
+  // A cancelled (empty, opened-by-mistake) shift never held a float, so it must
+  // not add its opening cash to the expected drawer.
   const shifts = data.shifts.filter((s) => {
+    if (s.cancelledAt) return false;
     const opened = new Date(s.openedAt);
     const closed = s.closedAt ? new Date(s.closedAt) : new Date();
     if (from && closed <= from) return false;

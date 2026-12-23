@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db/schema";
 import { settingsRepo } from "@/lib/db/repositories";
-import { formatCurrency } from "@/lib/utils/money";
+import { formatCurrency, MONEY_EPSILON, roundMoney } from "@/lib/utils/money";
+import { getCustomerLedger } from "@/lib/services/customer-ledger-service";
+import { getSupplierLedger } from "@/lib/services/supplier-ledger-service";
 import { formatWeightOrCount } from "@/lib/utils/weight";
 import { downloadCSV } from "@/lib/utils/export-csv";
 import { Card } from "@/components/ui/card";
@@ -172,6 +174,27 @@ function ReportPanel({
   );
 }
 
+/** A labelled group of summary cards, so each figure sits under what it measures. */
+function ReportGroup({
+  title,
+  note,
+  children,
+}: {
+  title: string;
+  note?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-3">
+      <div>
+        <h2 className="text-sm font-semibold text-fg">{title}</h2>
+        {note && <p className="mt-0.5 text-xs text-slate-500">{note}</p>}
+      </div>
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">{children}</div>
+    </section>
+  );
+}
+
 function TrendBars({ rows, currency }: { rows: TrendRow[]; currency: string }) {
   const max = Math.max(1, ...rows.map((row) => row.sales));
 
@@ -268,6 +291,18 @@ export function ReportsWorkspace() {
   const customerPaymentsCashIn = period.reconciliation.customerCashIn;
   const financial = period.financial;
   const reconciliation = period.reconciliation;
+  const drawerNegative = reconciliation.expectedDrawer < -MONEY_EPSILON;
+  // What is owed RIGHT NOW (all time, after payments and returns). The movement
+  // table below only shows credit created inside the selected period.
+  const customerLedger = useLiveQuery(() => getCustomerLedger(), []);
+  const supplierLedger = useLiveQuery(() => getSupplierLedger(), []);
+  const outstanding = useMemo(
+    () => ({
+      customers: roundMoney((customerLedger ?? []).reduce((sum, r) => sum + Math.max(0, r.balanceDue), 0)),
+      suppliers: roundMoney((supplierLedger ?? []).reduce((sum, r) => sum + Math.max(0, r.balanceOwed), 0)),
+    }),
+    [customerLedger, supplierLedger],
+  );
   const dailyBreakdown = useMemo(
     () => buildDailyBreakdown({ bills: period.bills, expenses: period.expenses, returnEvents: period.returnEvents }),
     [period],
@@ -320,7 +355,8 @@ export function ReportsWorkspace() {
         : []),
       { label: t("reports.purchaseCost"), value: purchaseSummary.purchaseCost },
       { label: t("reports.supplierPayments"), value: purchaseSummary.supplierPayments },
-      { label: t("reports.cashExpected"), value: summary.cashExpected },
+      { label: t("reports.customerPaymentsCashIn"), value: period.customerPaymentsTotal },
+      { label: t("reports.expectedDrawerCash"), value: reconciliation.expectedDrawer },
     ];
 
     downloadCSV(
@@ -433,68 +469,47 @@ export function ReportsWorkspace() {
         </div>
       </Card>
 
-      {/* Money-in cards. The profit card is permission-gated (canViewProfit),
-          so the desktop column count adapts: 6 cards when profit shows, 5 when
-          it's hidden — either way the row fills evenly with no orphan. */}
-      <section
-        className={`grid grid-cols-2 gap-4 ${canViewProfit ? "lg:grid-cols-6" : "lg:grid-cols-5"}`}
-      >
+      {/* Sales and profit. Every figure here comes from the one shared period
+          computation. Profit cards are permission-gated (canViewProfit). */}
+      <ReportGroup title={t("reports.groupSales")}>
+        <StatCard filled tone="neutral" label={t("reports.grossSales")} value={formatCurrency(financial.sales.grossSales, currency)} helper={t("reports.grossSalesHelper")} />
+        <StatCard
+          filled
+          tone="neutral"
+          label={`${t("reports.discountsTotal")} / ${t("reports.returnsTotal")}`}
+          value={`${formatCurrency(financial.sales.discounts, currency)} / ${formatCurrency(financial.sales.returns, currency)}`}
+        />
         <StatCard
           filled
           tone="brand"
+          label={t("reports.netSales")}
+          value={formatCurrency(financial.sales.netSales, currency)}
+          helper={t("reports.netSalesHelper")}
+        />
+        <StatCard
+          filled
+          tone="neutral"
           label={t("reports.totalSales")}
           value={formatCurrency(summary.sales, currency)}
+          helper={t("reports.totalSalesHelper")}
           href="/bills"
         />
+        {canViewProfit && (
+          <StatCard
+            filled
+            tone="neutral"
+            label={t("reports.costOfGoodsSold")}
+            value={formatCurrency(financial.profitability.costOfGoodsSold, currency)}
+            helper={t("reports.costOfGoodsSoldHelper")}
+          />
+        )}
         {canViewProfit && (
           <StatCard
             filled
             tone="positive"
             label={t("reports.totalProfit")}
             value={formatCurrency(summary.profit, currency)}
-            helper={t("reports.profitExcludesMisc")}
-          />
-        )}
-        <StatCard
-          filled
-          tone="neutral"
-          label={t("reports.billCount")}
-          value={String(summary.billCount)}
-          helper={`${t("reports.averageBill")}: ${formatCurrency(summary.averageBill, currency)}`}
-          href="/bills"
-        />
-        <StatCard
-          filled
-          tone="info"
-          label={t("reports.cashExpected")}
-          value={formatCurrency(summary.cashExpected, currency)}
-          href="/shift"
-        />
-        <StatCard
-          filled
-          tone="positive"
-          className="col-span-2 lg:col-span-1"
-          label={t("reports.customerPaymentsCashIn")}
-          value={formatCurrency(customerPaymentsCashIn, currency)}
-          href="/customers"
-        />
-        <StatCard
-          filled
-          tone="neutral"
-          label={t("reports.miscSales")}
-          value={formatCurrency(miscSalesSummary.revenue, currency)}
-          helper={t("reports.miscSalesHelper", { count: String(miscSalesSummary.quantity) })}
-        />
-      </section>
-
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {canViewProfit && (
-          <StatCard
-            filled
-            tone="positive"
-            label={t("reports.grossProfitBeforeExpenses")}
-            value={formatCurrency(summary.profit, currency)}
-            helper={t("reports.grossProfitBeforeExpensesHelper")}
+            helper={`${t("reports.grossProfitBeforeExpensesHelper")} ${t("reports.profitExcludesMisc")}`}
           />
         )}
         <StatCard
@@ -509,9 +524,9 @@ export function ReportsWorkspace() {
           <StatCard
             filled
             tone={netProfitAfterExpenses >= 0 ? "positive" : "danger"}
-            label={t("reports.netProfitAfterExpenses")}
+            label={t("reports.netOperatingProfit")}
             value={formatCurrency(netProfitAfterExpenses, currency)}
-            helper={t("reports.netProfitAfterExpensesHelper")}
+            helper={t("reports.netOperatingProfitHelper")}
           />
         )}
         {canViewProfit && (
@@ -523,10 +538,56 @@ export function ReportsWorkspace() {
             helper={t("reports.grossMarginHelper")}
           />
         )}
-      </section>
+        <StatCard
+          filled
+          tone="neutral"
+          label={t("reports.billCount")}
+          value={String(summary.billCount)}
+          helper={`${t("reports.averageBill")}: ${formatCurrency(summary.averageBill, currency)}`}
+          href="/bills"
+        />
+        <StatCard
+          filled
+          tone="neutral"
+          label={t("reports.miscSales")}
+          value={formatCurrency(miscSalesSummary.revenue, currency)}
+          helper={t("reports.miscSalesHelper", { count: String(miscSalesSummary.quantity) })}
+        />
+      </ReportGroup>
 
-      {/* Money-out */}
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      {/* Money received, and the physical drawer (cash only) kept separate. */}
+      <ReportGroup title={t("reports.groupMoney")}>
+        <StatCard
+          filled
+          tone="positive"
+          label={t("reports.customerPaymentsCashIn")}
+          value={formatCurrency(period.customerPaymentsTotal, currency)}
+          helper={t("reports.customerPaymentsHelper", {
+            cash: formatCurrency(customerPaymentsCashIn, currency),
+            other: formatCurrency(
+              Math.max(0, period.customerPaymentsTotal - customerPaymentsCashIn),
+              currency,
+            ),
+          })}
+          href="/customers"
+        />
+        <StatCard
+          filled
+          tone={drawerNegative ? "danger" : "info"}
+          label={t("reports.expectedDrawerCash")}
+          value={formatCurrency(reconciliation.expectedDrawer, currency)}
+          helper={t("reports.expectedDrawerHelper")}
+          href="/shift"
+        />
+      </ReportGroup>
+      {drawerNegative && (
+        <div role="alert" className="rounded-xl bg-warning-soft border border-warning/20 px-4 py-3 text-sm text-warning">
+          {t("reports.negativeDrawerWarning", { amount: formatCurrency(reconciliation.expectedDrawer, currency) })}
+        </div>
+      )}
+
+      {/* Purchases and supplier payments */}
+      <ReportGroup title={t("reports.groupPurchases")}>
         <StatCard
           filled
           tone="warning"
@@ -553,41 +614,30 @@ export function ReportsWorkspace() {
         />
         <StatCard
           filled
-          tone="danger"
+          tone="neutral"
           label={t("reports.netSupplierDebt")}
           value={formatCurrency(purchaseSummary.netSupplierDebt, currency)}
           helper={t("reports.netSupplierDebtHelper")}
         />
-      </section>
+      </ReportGroup>
 
-      {/* Sales performance: independent of purchases, supplier payments and expenses */}
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard filled tone="neutral" label={t("reports.grossSales")} value={formatCurrency(financial.sales.grossSales, currency)} />
+      {/* What is owed right now. Not limited to the selected period. */}
+      <ReportGroup title={t("reports.groupBalances")} note={t("reports.outstandingHelper")}>
         <StatCard
           filled
-          tone="neutral"
-          label={`${t("reports.discountsTotal")} / ${t("reports.returnsTotal")}`}
-          value={`${formatCurrency(financial.sales.discounts, currency)} / ${formatCurrency(financial.sales.returns, currency)}`}
+          tone="warning"
+          label={t("reports.outstandingCustomers")}
+          value={formatCurrency(outstanding.customers, currency)}
+          href="/customers"
         />
         <StatCard
           filled
-          tone="positive"
-          className="col-span-2 lg:col-span-1"
-          label={t("reports.netSales")}
-          value={formatCurrency(financial.sales.netSales, currency)}
-          helper={t("reports.netSalesHelper")}
+          tone="warning"
+          label={t("reports.outstandingSuppliers")}
+          value={formatCurrency(outstanding.suppliers, currency)}
+          href="/suppliers"
         />
-        {canViewProfit && (
-          <StatCard
-            filled
-            tone={financial.profitability.netOperatingProfit >= 0 ? "positive" : "danger"}
-            className="col-span-2 lg:col-span-1"
-            label={t("reports.netOperatingProfit")}
-            value={formatCurrency(financial.profitability.netOperatingProfit, currency)}
-            helper={`${t("reports.costOfGoodsSold")}: ${formatCurrency(financial.profitability.costOfGoodsSold, currency)}`}
-          />
-        )}
-      </section>
+      </ReportGroup>
 
       {/* Where these numbers come from, so a gap against another device can be traced:
           this device's time zone and how many of the period's records are not yet
@@ -694,6 +744,7 @@ export function ReportsWorkspace() {
             {" · "}
             {t("reports.supplierPayablesAccrued")}: <span dir="ltr">{formatCurrency(financial.purchases.payableAccrued, currency)}</span>
           </p>
+          <p className="mt-1 text-xs text-slate-500">{t("reports.creditPeriodNote")}</p>
         </ReportPanel>
       </section>
 
@@ -708,6 +759,11 @@ export function ReportsWorkspace() {
                 {formatCurrency(reconciliation.expectedDrawer, currency)}
               </span>
             </div>
+            {drawerNegative && (
+              <p role="alert" className="text-xs font-semibold text-warning">
+                {t("reports.negativeDrawerWarning", { amount: formatCurrency(reconciliation.expectedDrawer, currency) })}
+              </p>
+            )}
             {reconciliation.issues.length === 0 ? (
               <p className="text-xs text-success">
                 {t("reports.reconciliationNoIssues")}
