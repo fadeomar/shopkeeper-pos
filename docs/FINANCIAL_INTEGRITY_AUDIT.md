@@ -43,42 +43,51 @@ screen was open.
 | Product analytics (INV-001) | Product lookup on the inventory page: current stock (live) separate from period sold, returned, net, purchased, net sales, COGS, profit. Voids excluded. |
 | Beneficiaries (EXP-002) | Totals and per-beneficiary totals over the whole filtered set, click a name to filter, never auto-merged. Staff-meals category added (EXP-003). |
 | Sync safety (T57/58) | Repeated pulls do not duplicate expenses and keep the original reporting date. |
-| Expense reversal (EXP-003) | Append-only reversal row (`reversalOf`), required reason, `canVoid` permission, deterministic id (`<id>_rev`, so a double click or second device cannot add a second one). The original is never changed. The reversal copies the original's amount, method, beneficiary and report day, so every total (reports, daily breakdown, beneficiary totals, drawer maths, reconciliation, counts) nets the pair to zero once, in the same period. Cash goes back to the drawer it came out of: the same shift if still open, no shift if the original never touched a drawer, otherwise the current open shift. To change an amount, reverse and re-enter. |
-| Payment labels (FIN-003) | Receipts, bills list (new Bank filter and Bank total), bill detail and purchase detail show "Bank" for a bank-transfer record. A legacy card record is never shown as bank. |
-| Opening balances (ONB-001) | Customer debt and supplier payable. Optional fields on Customer/Supplier, no Dexie bump, no migration, generic Firestore rules already cover them. First entry through `setCustomerOpeningBalance` / `setSupplierOpeningBalance`; any later change is a reasoned correction (`correct...OpeningBalance`) appended to an immutable history with a version number. Needs `canEditCost`, audited as `opening_balance`, one sync job each. Raises or lowers the balance only: never a sale or purchase, so no effect on sales, profit, cash, stock or daily reports. Shown as a dated debit in statements. |
-| Stale-device guard | Opening-balance group is merged by version (higher wins). On push the cloud copy is read first (one collection read when several records are pushed) and the local row is brought up to date if the cloud is ahead; on pull an older cloud copy never rolls back a newer local entry (the local one is re-queued). If the cloud cannot be read, the local copy is pushed as before. |
+| Expense reversal (EXP-003) | Append-only reversal row (`reversalOf`), required reason, `canVoid` permission, deterministic id (`<id>_rev`). The original is never changed. The reversal is stored with a NEGATIVE amount (same method, beneficiary and report day), so every total that sums amounts, including older app builds, nets the pair to zero once. Cash goes back to the drawer it came out of: the same shift if still open, no shift if the original never touched a drawer, otherwise the current open shift. To change an amount, reverse and re-enter. |
+| Expense list size | The 500-row cap is gone: `listExpenses` returns every row, totals and Reversed flags see all of them, and the table pages in memory. Tested with 620 rows. |
+| Payment labels (FIN-003) | Receipts, bills list (Bank filter and total), bill detail, purchase detail and the Z report show "Bank" for a bank-transfer record. A legacy card record is never shown as bank. |
+| Opening balances (ONB-001) | Customer debt and supplier payable. Optional fields on Customer/Supplier, no Dexie bump, no migration. First entry set once; every later change is a reasoned correction appended to an immutable, versioned history (each entry has an id). Needs `canEditCost`, audited as `opening_balance`. Raises or lowers the balance only: never a sale or purchase. The statement lists EVERY entry: the first as an opening debit, each correction as a dated adjustment, and the rows add up to the ledger balance. |
+| Concurrent opening balances | Two devices recording different entries while apart no longer lose one. Merging is by history: a longer history wins (stale copies cannot roll back), diverging histories are BOTH kept, the earliest recorded entry is applied on every device, the other is marked "not applied" and the record shows a review warning until someone saves a correction. Deterministic, so devices converge. |
+| Stale-device guard | On push the cloud copy is read first and merged (one collection read when several records are pushed). **Fails closed:** if the cloud cannot be read nothing is pushed and the job retries. On pull an older cloud copy never rolls back a newer local entry (it is re-queued). An older app build that wiped the cloud fields is repaired by the next new-build push. |
+| Cross-period returns and refunds | Bills now record a dated `returnEvents` entry for every return. Reports put a refund in the period it was PAID: the sale day keeps its full sales, profit and cash, the refund day shows the return and the cash refund, and the two add up to the net. A closed period no longer changes when an old sale is returned later. Bills returned before this existed (or by an older build) are treated as one event at their last return time. Same-day sale and return gives exactly the figures the older basis gave (tested). |
+| One period computation | `buildPeriodReport` is the only place a report period is computed; the Reports page and the Z report both call it (sales, profit, bills, tenders, purchases, expenses, drawer). The Z report also gains Yesterday, Last month and a Bank tender row. `npm run verify` now checks both screens use it. |
+| Inventory search | The movement list applies type and date filters BEFORE the limit (an old match is no longer hidden behind newer rows) and pages with a "Show 1000 more" button instead of a hard cap. Product lookup states its basis (sale date). |
+| Report traceability (FIN-001) | Under every report period: this device's time zone, how many expense records are in the period, and how many sales and expense records are not yet synced. |
 
 ## Independent review of this branch
-No human or automated review had been left on PR #36 when this was written, so a high-effort review of the branch diff against `main` was run. Six findings. Fixed: a cash reversal could credit a drawer that was never debited, and the full sync did one cloud read per customer. Not fixed, listed below: concurrent first opening balances on two devices, statement shows only the latest opening entry, Z-report not on the central summary, and a pre-existing 500-row cap on the expenses screen.
+No human or automated review had been left on PR #36, so a high-effort review of the branch diff against `main` was run: six findings. All six are now resolved: a cash reversal could credit a drawer that was never debited (fixed); the full sync did one cloud read per customer (fixed); concurrent first opening balances lost one silently (fixed, both kept and flagged); the statement showed only the latest opening entry (fixed, every entry listed); the Z report had its own totals (fixed, one shared computation); the 500-row cap on expenses (removed).
 
-## Not done
-- **Concurrent first opening balances:** if two devices record a first opening balance for the same party at the same time, they tie at version 1 and the cloud copy wins silently. The other entry survives only in the audit log. Needs a conflict-review flow.
-- **Opening balance in statements** shows the latest entry only, dated at its as-of date; a statement range ending before a corrected date shows no opening line (the ledger balance is correct).
-- **Expense edit:** there is no in-place edit by design; use reverse and re-enter.
-- **Expenses screen** loads at most 500 rows (pre-existing); totals there use that list.
+## Not done / genuine blockers
+- **BLOCKER, Firestore emulator and rules tests:** Java is not installed on this machine, so `npm run test:rules` cannot run (`firestore.rules` was not changed, and the new fields live in collections the existing wildcard rule already covers). Running them needs a JDK download, which needs your approval.
+- **BLOCKER, FIN-001 root cause for the Gaza shop:** not reproducible here. The scenario replays correctly in Asia/Gaza, and the one real defect found (date-only expense dates read as UTC, which hid expenses west of UTC) is fixed. What remains needs facts from the shop's device: its time zone, whether the 21 Dec expenses show "synced", and which screen was open. The reports now print the time zone and unsynced counts to make that quick to read off.
+- **Not possible from here, manual QA on real devices.** Scenarios A-H and the T61-T70 UI scenarios were exercised through automated browser tests only (customer and supplier opening balances, expense reversal, POS, Arabic RTL screens at desktop width with screenshots reviewed). Not done on a physical phone or tablet.
+- **Voids** are still placed in the period of the sale (a void is treated as a same-day correction, and a voided bill is excluded). Only returns and refunds are placed by payment date.
+- **Product lookup (inventory)** keeps the sale-date basis on purpose (a later return reduces the period of the original sale) and says so on screen; the Reports page uses the payment-date basis.
+- **Returns made before events existed** on a different day than the last one cannot be dated exactly; they are placed at the last return time.
+- **Statement dates:** a correction appears on the day it was recorded, not backdated.
+- **Date pickers** show the browser's own format (for example mm/dd/yyyy in the Arabic screens).
 - **Customer matching by name** has the same name-only duplication risk as suppliers did; not changed.
 - **FIN-007 / T59 migration:** no schema change was made, so no migration exists or was tested.
-- **Z-report** still uses its own totals (`summarizeReportExpenses`); it handles reversals but was not switched to the new summary.
 - **Worker payment classification** beyond the existing Salaries category and the new Staff meals category.
-- **Charts / UX-006**, RTL visual QA (UX-007) and the T61-T70 UI scenarios were not run in a browser. The supplier screens (opening balance) share the customer code and have no browser test.
-- Manual QA scenarios A-H were not run.
+- **Charts / UX-006** not built.
 
 ## Verification actually run
 | Command | Result |
 |---|---|
 | `npm run typecheck` | passed |
-| `npm test` | passed: 252 unit, 189 integration, 56 component |
+| `npm test` | passed: 255 unit, 198 integration, 56 component |
 | `npm run verify` | passed (typecheck, rules smoke check, accounting smoke check) |
 | `npm run build` | passed |
-| `npm run test:e2e` desktop-chrome | 21 passed, 0 failed, 3 skipped (installed Chrome) |
-| `npm run test:e2e` mobile-chrome | 11 passed, 0 failed, 13 skipped (those tests are desktop-only by design) |
+| `npm run test:e2e` desktop-chrome | 22 passed, 0 failed, 3 skipped, 1 flaky (the logged-out login page timed out once under load and passed on retry) |
+| `npm run test:e2e` mobile-chrome | 12 passed, 0 failed, 14 skipped (desktop-only tests) |
 | `npm run test:rules` | NOT RUN: Java is not installed. `firestore.rules` was not changed. |
 
 ## Deployment and rollback
 No schema version change, no migration, no Firestore rules change. Rollback is a revert of the branch. Old app
 versions that read a bank-transfer record treat it as card.
 
-**Mixed-version caveat (update every device together).** An older app build does not know about expense reversals: it would
-show a reversal row as an extra expense instead of cancelling the original. It also pushes whole customer and supplier
-records without the opening-balance fields or the version guard, so an old device could overwrite them. Roll the update
-out to all devices of a shop before anyone records a reversal or an opening balance.
+**Mixed-version rollout.** No schema version change, no migration, no rules change; rollback is a revert.
+- *Expense reversals* are stored negative, so an older build that only sums amounts still nets them correctly (it shows a negative row and counts two rows). An older build restoring from the cloud would clamp a negative amount to zero on restore, so update every device before restoring one.
+- *Opening balances:* an older build ignores them (its customer balance lacks the opening amount) and pushes whole records without them. The next new build that pushes or pulls that record restores them from its own history, so nothing is lost, but the older device shows the wrong balance until it updates.
+- *Return events:* an older build that processes a return updates the cumulative amount but not the events; the new build turns the gap into an event at the last return time, so refunds are never lost.
+- PWA: the service worker calls skipWaiting and claim, so the new build is installed quickly, but a page that is already open keeps running the old code until it is reloaded. Reload or reopen the app on every device after releasing, and record reversals and opening balances only after every device of a shop has updated.
