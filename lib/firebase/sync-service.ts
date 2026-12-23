@@ -89,49 +89,43 @@ async function commitInBatches(
  * Stale-device guard for opening balances. Customers and suppliers are pushed
  * as whole records, so a device that has not synced for a while could write an
  * old copy over a newer opening balance or correction. Before pushing, read
- * the cloud copy and keep whichever opening-balance group has the higher
- * version (see lib/utils/opening-balance.ts). If the cloud is ahead, the local
- * row is brought up to date too, so the two never diverge. If the cloud cannot
- * be read we push the local copy unchanged, exactly as before.
+ * the cloud copy and merge the opening-balance history (see
+ * lib/utils/opening-balance.ts: a newer history wins, competing histories are
+ * both kept and flagged for review). If the cloud is ahead or diverged, the
+ * local row is brought up to date too, so the two never diverge.
+ *
+ * FAILS CLOSED: if the cloud copy cannot be read, this throws and nothing is
+ * pushed, so the job is retried later. Pushing blind could overwrite a newer
+ * opening balance with a stale one.
  */
 async function reconcileOpeningBalances<T extends { id: string } & OpeningBalanceFields>(
   uid: string,
   collectionName: 'customers' | 'suppliers',
   records: T[],
 ): Promise<T[]> {
+  if (records.length === 0) return records;
   // One read for the whole collection when several records are pushed (full
   // sync); a single record (the usual queued job) is read on its own.
   let cloudById: Map<string, OpeningBalanceFields> | undefined;
   if (records.length > 1) {
-    try {
-      const all = await getDocs(collection(firestore, `users/${uid}/${collectionName}`));
-      cloudById = new Map(all.docs.map((d) => [d.id, d.data() as OpeningBalanceFields]));
-    } catch {
-      cloudById = undefined;
-    }
+    const all = await getDocs(collection(firestore, `users/${uid}/${collectionName}`));
+    cloudById = new Map(all.docs.map((d) => [d.id, d.data() as OpeningBalanceFields]));
   }
   const out: T[] = [];
   for (const record of records) {
-    let merged = record;
-    try {
-      let cloud: OpeningBalanceFields | undefined;
-      if (cloudById) cloud = cloudById.get(record.id);
-      else if (records.length === 1) {
-        const snap = await getDoc(doc(firestore, `users/${uid}/${collectionName}/${record.id}`));
-        cloud = snap.exists() ? (snap.data() as OpeningBalanceFields) : undefined;
-      }
-      if (cloud) {
-        merged = mergeOpeningBalance(record, cloud, true);
-        if (openingBalanceDiffers(merged, record)) {
-          const patch: OpeningBalanceFields = {};
-          for (const key of OPENING_BALANCE_KEYS) (patch as Record<string, unknown>)[key] = merged[key];
-          const apply = (row: object) => void Object.assign(row, patch);
-          if (collectionName === 'customers') await db.customers.where('id').equals(record.id).modify(apply);
-          else await db.suppliers.where('id').equals(record.id).modify(apply);
-        }
-      }
-    } catch {
-      /* offline or unreadable: push the local copy as before */
+    let cloud: OpeningBalanceFields | undefined;
+    if (cloudById) cloud = cloudById.get(record.id);
+    else {
+      const snap = await getDoc(doc(firestore, `users/${uid}/${collectionName}/${record.id}`));
+      cloud = snap.exists() ? (snap.data() as OpeningBalanceFields) : undefined;
+    }
+    const merged = cloud ? mergeOpeningBalance(record, cloud) : record;
+    if (openingBalanceDiffers(merged, record)) {
+      const patch: OpeningBalanceFields = {};
+      for (const key of OPENING_BALANCE_KEYS) (patch as Record<string, unknown>)[key] = merged[key];
+      const apply = (row: object) => void Object.assign(row, patch);
+      if (collectionName === 'customers') await db.customers.where('id').equals(record.id).modify(apply);
+      else await db.suppliers.where('id').equals(record.id).modify(apply);
     }
     out.push(merged);
   }

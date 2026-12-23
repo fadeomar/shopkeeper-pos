@@ -474,6 +474,8 @@ export interface Customer {
   openingBalanceVersion?: number;
   // Immutable trail of every entry and correction, oldest first.
   openingBalanceHistory?: OpeningBalanceEntry[];
+  // True while competing entries from different devices await a correction.
+  openingBalanceNeedsReview?: boolean;
   createdAt: string;
   updatedAt: string;
   syncStatus?: SyncStatus;
@@ -510,6 +512,8 @@ export interface Supplier {
   openingBalanceVersion?: number;
   // Immutable trail of every entry and correction, oldest first.
   openingBalanceHistory?: OpeningBalanceEntry[];
+  // True while competing entries from different devices await a correction.
+  openingBalanceNeedsReview?: boolean;
   createdAt: string;
   updatedAt: string;
   syncStatus?: SyncStatus;

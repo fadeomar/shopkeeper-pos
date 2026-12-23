@@ -631,8 +631,11 @@ export interface TranslationDict {
     openingBalanceCorrected: string;
     openingBalanceHistory: string;
     openingBalanceVersion: string;
+    openingBalanceNeedsReview: string;
+    openingBalanceDisputed: string;
     openingBalanceRecorded: string;
     statementOpeningBalance: string;
+    statementOpeningAdjustment: string;
     recordPaymentDesc: string;
     savePayment: string;
     savePaymentCredit: string;
@@ -1521,8 +1524,11 @@ export interface TranslationDict {
     openingBalanceCorrected: string;
     openingBalanceHistory: string;
     openingBalanceVersion: string;
+    openingBalanceNeedsReview: string;
+    openingBalanceDisputed: string;
     openingBalanceRecorded: string;
     statementOpeningBalance: string;
+    statementOpeningAdjustment: string;
     recordPaymentDesc: string;
     paymentAmount: string;
     paymentMethod: string;

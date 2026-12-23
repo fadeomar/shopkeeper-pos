@@ -355,7 +355,7 @@ async function pullCustomers(uid: string): Promise<void> {
       if (!isCloudNewer(local.syncedAt, cloud.syncedAt)) continue;
       // Never let an older cloud copy roll back a newer opening balance held
       // locally: keep the higher version and push it again.
-      const merged = mergeOpeningBalance(cloud, local, false);
+      const merged = mergeOpeningBalance(cloud, local);
       const localAhead = openingBalanceDiffers(merged, cloud);
       await db.customers.put({ ...merged, syncStatus: localAhead ? 'pending' : 'synced', lastSyncError: undefined });
       if (localAhead) {
@@ -381,7 +381,7 @@ async function pullSuppliers(uid: string): Promise<void> {
       if (!isCloudNewer(local.syncedAt, cloud.syncedAt)) continue;
       // Never let an older cloud copy roll back a newer opening balance held
       // locally: keep the higher version and push it again.
-      const merged = mergeOpeningBalance(cloud, local, false);
+      const merged = mergeOpeningBalance(cloud, local);
       const localAhead = openingBalanceDiffers(merged, cloud);
       await db.suppliers.put({ ...merged, syncStatus: localAhead ? 'pending' : 'synced', lastSyncError: undefined });
       if (localAhead) {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyOpeningBalanceEntry,
   mergeOpeningBalance,
+  openingBalanceStatementRows,
   openingBalanceVersionOf,
   type OpeningBalanceFields,
 } from '@/lib/utils/opening-balance';
@@ -34,10 +35,53 @@ describe('opening balance versions and merge', () => {
     expect(mergeOpeningBalance(v2, v1).openingBalance).toBe(250);
   });
 
-  it('a tie keeps the cloud copy when told to, otherwise the local one', () => {
-    const other = applyOpeningBalanceEntry(base, { amount: 999, asOfDate: '2026-02-01' }, '2026-02-02T00:00:00.000Z');
-    expect(mergeOpeningBalance(v1, other, true).openingBalance).toBe(999);
-    expect(mergeOpeningBalance(v1, other, false).openingBalance).toBe(300);
+  it('competing first entries from two devices are BOTH kept; the earliest is applied, the other is disputed, and the record is flagged', () => {
+    const a = applyOpeningBalanceEntry(base, { amount: 300, asOfDate: '2026-01-01' }, '2026-01-02T08:00:00.000Z');
+    const b = applyOpeningBalanceEntry(base, { amount: 350, asOfDate: '2026-01-01' }, '2026-01-02T09:00:00.000Z');
+    const onA = mergeOpeningBalance(a, b);
+    const onB = mergeOpeningBalance(b, a);
+    for (const merged of [onA, onB]) {
+      expect(merged.openingBalance).toBe(300);
+      expect(merged.openingBalanceNeedsReview).toBe(true);
+      expect(merged.openingBalanceHistory).toHaveLength(2);
+      expect(merged.openingBalanceHistory?.filter((e) => e.disputed).map((e) => e.amount)).toEqual([350]);
+      expect(merged.openingBalanceVersion).toBe(2);
+    }
+    // both devices converge on identical state
+    expect(onA.openingBalanceHistory).toEqual(onB.openingBalanceHistory);
+    // once merged, either copy is a subset of the other, so a later merge changes nothing
+    expect(mergeOpeningBalance(a, onA)).toMatchObject({ openingBalance: 300, openingBalanceNeedsReview: true });
+    expect(mergeOpeningBalance(onA, a)).toBe(onA);
+  });
+
+  it('a correction after a dispute clears the flag and keeps every entry', () => {
+    const a = applyOpeningBalanceEntry(base, { amount: 300, asOfDate: '2026-01-01' }, '2026-01-02T08:00:00.000Z');
+    const b = applyOpeningBalanceEntry(base, { amount: 350, asOfDate: '2026-01-01' }, '2026-01-02T09:00:00.000Z');
+    const merged = mergeOpeningBalance(a, b);
+    const fixed = applyOpeningBalanceEntry(merged, { amount: 320, asOfDate: '2026-01-01', reason: 'checked paper ledger' }, '2026-01-03T00:00:00.000Z');
+    expect(fixed.openingBalanceNeedsReview).toBe(false);
+    expect(fixed.openingBalanceHistory).toHaveLength(3);
+    expect(fixed.openingBalanceVersion).toBe(3);
+  });
+
+  it('divergence after a shared first entry: both corrections are kept', () => {
+    const shared = v1;
+    const a = applyOpeningBalanceEntry(shared, { amount: 280, asOfDate: '2026-01-05', reason: 'A fix' }, '2026-01-06T08:00:00.000Z');
+    const b = applyOpeningBalanceEntry(shared, { amount: 260, asOfDate: '2026-01-05', reason: 'B fix' }, '2026-01-06T09:00:00.000Z');
+    const m = mergeOpeningBalance(b, a);
+    expect(m.openingBalance).toBe(280);
+    expect(m.openingBalanceHistory?.map((e) => [e.amount, Boolean(e.disputed)])).toEqual([[300, false], [280, false], [260, true]]);
+  });
+
+  it('statement rows: first entry is an opening debit, corrections are dated adjustments that add up to the current balance', () => {
+    const rows = openingBalanceStatementRows(v2);
+    expect(rows.map((r) => [r.kind, r.date, r.debit, r.credit])).toEqual([
+      ['opening', '2026-01-01', 300, 0],
+      ['adjustment', '2026-01-06', 0, 50],
+    ]);
+    const total = rows.reduce((n, r) => n + r.debit - r.credit, 0);
+    expect(total).toBe(v2.openingBalance);
+    expect(openingBalanceStatementRows(base)).toEqual([]);
   });
 
   it('a record written before versioning counts as version 1 and keeps its value in the history', () => {

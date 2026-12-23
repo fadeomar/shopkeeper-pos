@@ -39,6 +39,8 @@ export interface SupplierLedgerRow {
   // True once an opening balance was recorded (even if later corrected to 0).
   openingBalanceIsSet: boolean;
   openingBalanceHistory: OpeningBalanceEntry[];
+  // Competing entries from different devices await a correction.
+  openingBalanceNeedsReview: boolean;
   balanceOwed: number;        // = creditPurchases + openingBalance − payments
   purchaseCount: number;
   lastActivityAt: string;
@@ -81,6 +83,7 @@ function createEmptyRow(key: string, name = 'Unknown supplier', phone?: string):
     openingBalance: 0,
     openingBalanceIsSet: false,
     openingBalanceHistory: [],
+    openingBalanceNeedsReview: false,
     balanceOwed: 0,
     purchaseCount: 0,
     lastActivityAt: '',
@@ -134,6 +137,7 @@ function buildSupplierLedger(
       openingBalanceDate: supplier.openingBalanceDate,
       openingBalanceIsSet: supplier.openingBalance !== undefined,
       openingBalanceHistory: supplier.openingBalanceHistory ?? [],
+      openingBalanceNeedsReview: Boolean(supplier.openingBalanceNeedsReview),
     });
   }
 

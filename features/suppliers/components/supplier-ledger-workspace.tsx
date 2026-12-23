@@ -24,6 +24,7 @@ import { DataTable } from "@/components/ui/data-table";
 // import { EmptyState } from '@/components/ui/empty-state';
 import { Modal } from "@/components/ui/modal";
 import { OpeningBalanceModal } from "@/components/ledger/opening-balance-modal";
+import { openingBalanceStatementRows } from "@/lib/utils/opening-balance";
 import { OpeningBalanceSummary } from "@/components/ledger/opening-balance-summary";
 import { usePermissions } from "@/lib/hooks/use-permissions";
 import { formatCurrency, MONEY_EPSILON } from "@/lib/utils/money";
@@ -88,20 +89,17 @@ export function SupplierLedgerWorkspace() {
   const statementRows = useMemo<SupplierStatementRow[]>(() => {
     if (!selected) return [];
     const allRows = [
-      // Debt carried over from before the app, shown as a dated debit.
-      ...(selected.openingBalance > 0 && selected.openingBalanceDate
-        ? [
-            {
-              id: "opening-balance",
-              date: `${selected.openingBalanceDate}T00:00:00.000`,
-              type: t("suppliers.statementOpeningBalance"),
-              reference: "-",
-              debit: selected.openingBalance,
-              credit: 0,
-              note: undefined as string | undefined,
-            },
-          ]
-        : []),
+      // Every opening-balance entry: the first as an opening debit, each
+      // correction as a dated adjustment, so the rows add up to the ledger.
+      ...openingBalanceStatementRows(selected).map((row) => ({
+        id: row.id,
+        date: `${row.date}T00:00:00.000`,
+        type: t(row.kind === "opening" ? "suppliers.statementOpeningBalance" : "suppliers.statementOpeningAdjustment"),
+        reference: "-",
+        debit: row.debit,
+        credit: row.credit,
+        note: row.note,
+      })),
       ...selected.purchases.map((purchase) => {
         const withSplit = normalizeBillSplit(purchase);
         const debit = Math.max(0, purchase.totalAmount - (purchase.returnedAmount ?? 0));
@@ -147,15 +145,11 @@ export function SupplierLedgerWorkspace() {
     if (!selected) return { opening: 0, debit: 0, credit: 0, ending: 0 };
     const fromIso = statementFrom ? `${statementFrom}T00:00:00.000` : "";
     const allRows = [
-      ...(selected.openingBalance > 0 && selected.openingBalanceDate
-        ? [
-            {
-              date: `${selected.openingBalanceDate}T00:00:00.000`,
-              debit: selected.openingBalance,
-              credit: 0,
-            },
-          ]
-        : []),
+      ...openingBalanceStatementRows(selected).map((row) => ({
+        date: `${row.date}T00:00:00.000`,
+        debit: row.debit,
+        credit: row.credit,
+      })),
       ...selected.purchases.map((purchase) => {
         const withSplit = normalizeBillSplit(purchase);
         return {
@@ -540,6 +534,7 @@ export function SupplierLedgerWorkspace() {
               amount={selected.openingBalance}
               asOfDate={selected.openingBalanceDate}
               history={selected.openingBalanceHistory}
+              needsReview={selected.openingBalanceNeedsReview}
               currency={currency}
               canEdit={canEditCost}
               onAdd={() => setOpeningOpen("add")}

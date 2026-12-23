@@ -70,12 +70,35 @@ describe('opening balance stale-device protection', () => {
     expect(writes[0].data).toMatchObject({ openingBalance: 250, openingBalanceVersion: 2 });
   });
 
-  it('push: if the cloud cannot be read the local copy is pushed unchanged (offline behaviour is unchanged)', async () => {
+  it('push FAILS CLOSED: if the cloud cannot be read nothing is written, so a stale copy can never overwrite blind', async () => {
     const local = { ...v1, syncStatus: 'pending' as const };
     await db.customers.put(local);
     getDocMock.mockRejectedValue(new Error('offline'));
+    await expect(syncCustomersToCloud('u1', [local])).rejects.toThrow('offline');
+    expect(writes).toHaveLength(0);
+
+    getDocsMock.mockRejectedValue(new Error('offline'));
+    await expect(syncCustomersToCloud('u1', [local, { ...local, id: 'c2' }])).rejects.toThrow('offline');
+    expect(writes).toHaveLength(0);
+  });
+
+  it('push: competing entries from another device are merged, nothing is lost, and the review flag is pushed', async () => {
+    const a = applyOpeningBalanceEntry(baseCustomer, { amount: 300, asOfDate: '2026-01-01' }, '2026-01-02T08:00:00.000Z');
+    const b = applyOpeningBalanceEntry(baseCustomer, { amount: 350, asOfDate: '2026-01-01' }, '2026-01-02T09:00:00.000Z');
+    await db.customers.put({ ...b, syncStatus: 'pending' });
+    getDocMock.mockResolvedValue(snap({ ...a }));
+    await syncCustomersToCloud('u1', [b]);
+    expect(writes[0].data).toMatchObject({ openingBalance: 300, openingBalanceNeedsReview: true });
+    expect((writes[0].data.openingBalanceHistory as unknown[]).length).toBe(2);
+    expect(await db.customers.get('c1')).toMatchObject({ openingBalance: 300, openingBalanceNeedsReview: true });
+  });
+
+  it('push: an old-build device that wiped the cloud opening fields is repaired by the next new-build push', async () => {
+    const local = { ...v2, syncStatus: 'pending' as const };
+    await db.customers.put(local);
+    getDocMock.mockResolvedValue(snap({ id: 'c1', name: 'Old build saved this', createdAt: T0, updatedAt: T0 })); // no opening fields
     await syncCustomersToCloud('u1', [local]);
-    expect(writes[0].data).toMatchObject({ openingBalance: 300, openingBalanceVersion: 1 });
+    expect(writes[0].data).toMatchObject({ openingBalance: 250, openingBalanceVersion: 2 });
   });
 
   it('push: suppliers get the same protection', async () => {

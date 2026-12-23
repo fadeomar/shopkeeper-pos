@@ -26,6 +26,8 @@ export interface CustomerLedgerRow {
   // True once an opening balance was recorded (even if later corrected to 0).
   openingBalanceIsSet: boolean;
   openingBalanceHistory: OpeningBalanceEntry[];
+  // Competing entries from different devices await a correction.
+  openingBalanceNeedsReview: boolean;
   balanceDue: number;
   billCount: number;
   lastActivityAt: string;
@@ -145,6 +147,7 @@ function createEmptyRow(
     openingBalance: 0,
     openingBalanceIsSet: false,
     openingBalanceHistory: [],
+    openingBalanceNeedsReview: false,
     balanceDue: 0,
     billCount: 0,
     lastActivityAt: "",
@@ -172,6 +175,7 @@ function buildCustomerLedger(
       openingBalanceDate: customer.openingBalanceDate,
       openingBalanceIsSet: customer.openingBalance !== undefined,
       openingBalanceHistory: customer.openingBalanceHistory ?? [],
+      openingBalanceNeedsReview: Boolean(customer.openingBalanceNeedsReview),
       balanceDue: 0,
       billCount: 0,
       lastActivityAt: customer.updatedAt || customer.createdAt || "",

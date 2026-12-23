@@ -12,6 +12,7 @@ interface OpeningBalanceSummaryProps {
   amount: number;
   asOfDate?: string;
   history: OpeningBalanceEntry[];
+  needsReview?: boolean;
   currency: string;
   canEdit: boolean;
   onAdd: () => void;
@@ -25,6 +26,7 @@ export function OpeningBalanceSummary({
   amount,
   asOfDate,
   history,
+  needsReview,
   currency,
   canEdit,
   onAdd,
@@ -58,6 +60,11 @@ export function OpeningBalanceSummary({
           </Button>
         )}
       </div>
+      {needsReview && (
+        <p role="alert" className="rounded-lg border border-warning/30 bg-warning-soft px-2 py-1 text-xs text-warning">
+          {t(key("openingBalanceNeedsReview"))}
+        </p>
+      )}
       {history.length > 1 && (
         <details className="text-xs text-slate-600">
           <summary className="cursor-pointer font-medium">
@@ -65,8 +72,9 @@ export function OpeningBalanceSummary({
           </summary>
           <ul className="mt-1 space-y-1">
             {[...history].reverse().map((entry) => (
-              <li key={entry.version} className="tabular-nums">
+              <li key={entry.id ?? `${entry.version}-${entry.recordedAt}`} className="tabular-nums">
                 {t(key("openingBalanceVersion"), { n: String(entry.version) })}
+                {entry.disputed ? ` (${t(key("openingBalanceDisputed"))})` : ""}
                 {": "}
                 {formatCurrency(entry.amount, currency)} ({entry.asOfDate})
                 {entry.reason ? ` - ${entry.reason}` : ""}
