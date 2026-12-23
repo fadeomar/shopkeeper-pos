@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db/schema";
 import { settingsRepo } from "@/lib/db/repositories";
-import { formatCurrency, roundMoney } from "@/lib/utils/money";
+import { formatCurrency } from "@/lib/utils/money";
 import { formatWeightOrCount } from "@/lib/utils/weight";
 import { downloadCSV } from "@/lib/utils/export-csv";
 import { Card } from "@/components/ui/card";
@@ -19,26 +19,19 @@ import { PageHeader } from "@/components/ui/page-header";
 import { usePermissions } from "@/lib/hooks/use-permissions";
 import {
   buildDailyTrend,
-  filterBillsForReport,
-  filterByDateRange,
-  filterExpensesForReport,
   getLowStockSoldProducts,
-  getReportRange,
   summarizeProductSales,
   summarizeCategorySales,
   summarizeCustomerSales,
   summarizeSupplierPurchases,
-  summarizeReportBills,
-  summarizeReportExpenses,
-  summarizeReportPurchases,
   type CategorySalesRow,
   type PartyReportRow,
   type ProductSalesRow,
   type ReportRange,
   type TrendRow,
 } from "@/features/reports/utils/report-summary";
-import { buildDailyBreakdown, buildFinancialSummary, type MethodTotals } from "@/features/reports/utils/financial-summary";
-import { buildCashDrawerReconciliation } from "@/features/reports/utils/accounting-reconciliation";
+import { buildDailyBreakdown, type MethodTotals } from "@/features/reports/utils/financial-summary";
+import { buildPeriodReport } from "@/features/reports/utils/period-report";
 
 function ProductRows({
   rows,
@@ -247,127 +240,38 @@ export function ReportsWorkspace() {
   const currency = settings?.currency ?? "ILS";
   const loading = !bills || !billItems || !products;
 
-  const filteredBills = useMemo(
-    () => filterBillsForReport(bills ?? [], { range, customFrom, customTo }),
-    [bills, range, customFrom, customTo],
-  );
-  const filteredPurchases = useMemo(
-    () => filterByDateRange(purchases ?? [], { range, customFrom, customTo }),
-    [purchases, range, customFrom, customTo],
-  );
-  const filteredSupplierPayments = useMemo(
+  // One shared computation for the whole period (also used by the Z report).
+  const period = useMemo(
     () =>
-      filterByDateRange(supplierPayments ?? [], {
-        range,
-        customFrom,
-        customTo,
-      }),
-    [supplierPayments, range, customFrom, customTo],
+      buildPeriodReport(
+        {
+          bills: bills ?? [],
+          purchases: purchases ?? [],
+          customerPayments: customerPayments ?? [],
+          supplierPayments: supplierPayments ?? [],
+          expenses: expenses ?? [],
+          cashMovements: cashMovements ?? [],
+          shifts: shifts ?? [],
+        },
+        { range, customFrom, customTo },
+      ),
+    [bills, purchases, customerPayments, supplierPayments, expenses, cashMovements, shifts, range, customFrom, customTo],
   );
-  const filteredExpenses = useMemo(
-    () => filterExpensesForReport(expenses ?? [], { range, customFrom, customTo }),
-    [expenses, range, customFrom, customTo],
-  );
-  const summary = useMemo(
-    () => summarizeReportBills(filteredBills),
-    [filteredBills],
-  );
-  const expenseSummary = useMemo(
-    () => summarizeReportExpenses(filteredExpenses),
-    [filteredExpenses],
-  );
-  const netProfitAfterExpenses = useMemo(
-    () => roundMoney(summary.profit - expenseSummary.total),
-    [summary.profit, expenseSummary.total],
-  );
-  const grossMargin = summary.sales > 0
-    ? roundMoney((summary.profit / summary.sales) * 100)
-    : 0;
-  const customerPaymentsCashIn = useMemo(() => {
-    const { from, to } = getReportRange({ range, customFrom, customTo });
-    return (customerPayments ?? [])
-      .filter((p) => {
-        const created = new Date(p.createdAt);
-        if (from && created < from) return false;
-        if (to && created >= to) return false;
-        return (p.paymentMethod ?? "cash") === "cash";
-      })
-      .reduce((sum, p) => sum + p.amount, 0);
-  }, [customerPayments, range, customFrom, customTo]);
-  const purchaseSummary = useMemo(
-    () => summarizeReportPurchases(filteredPurchases, filteredSupplierPayments),
-    [filteredPurchases, filteredSupplierPayments],
-  );
-  // Central financial formulas (sales, profit, purchases, money movement by
-  // method). One util so Reports, Z report and tests can never disagree.
-  const financial = useMemo(() => {
-    const { from, to } = getReportRange({ range, customFrom, customTo });
-    const customerPaymentsInRange = (customerPayments ?? []).filter((row) => {
-      const created = new Date(row.createdAt);
-      if (from && created < from) return false;
-      if (to && created >= to) return false;
-      return true;
-    });
-    return buildFinancialSummary({
-      bills: filteredBills,
-      purchases: filteredPurchases,
-      customerPayments: customerPaymentsInRange,
-      supplierPayments: filteredSupplierPayments,
-      expenses: filteredExpenses,
-    });
-  }, [
-    filteredBills,
-    filteredPurchases,
-    filteredSupplierPayments,
-    filteredExpenses,
-    customerPayments,
-    range,
-    customFrom,
-    customTo,
-  ]);
+  const filteredBills = period.bills;
+  const filteredPurchases = period.purchases;
+  const filteredSupplierPayments = period.supplierPayments;
+  const summary = period.salesView;
+  const expenseSummary = period.expenseSummary;
+  const netProfitAfterExpenses = period.financial.profitability.netOperatingProfit;
+  const grossMargin = period.financial.profitability.grossMarginPct;
+  const purchaseSummary = period.purchaseSummary;
+  const customerPaymentsCashIn = period.reconciliation.customerCashIn;
+  const financial = period.financial;
+  const reconciliation = period.reconciliation;
   const dailyBreakdown = useMemo(
-    () => buildDailyBreakdown({ bills: filteredBills, expenses: filteredExpenses }),
-    [filteredBills, filteredExpenses],
+    () => buildDailyBreakdown({ bills: period.bills, expenses: period.expenses, returnEvents: period.returnEvents }),
+    [period],
   );
-  // Shared cash reconciliation — same util the Z report uses, so the expected
-  // drawer figure and drawer warnings never diverge between the two surfaces.
-  const reconciliation = useMemo(() => {
-    const { from, to } = getReportRange({ range, customFrom, customTo });
-    const inRange = <T extends { createdAt: string }>(rows: T[]): T[] =>
-      rows.filter((row) => {
-        const created = new Date(row.createdAt);
-        if (from && created < from) return false;
-        if (to && created >= to) return false;
-        return true;
-      });
-    const shiftsInRange = (shifts ?? []).filter((s) => {
-      const opened = new Date(s.openedAt);
-      const closed = s.closedAt ? new Date(s.closedAt) : new Date();
-      if (from && closed <= from) return false;
-      if (to && opened >= to) return false;
-      return true;
-    });
-    return buildCashDrawerReconciliation({
-      bills: filteredBills,
-      purchases: filteredPurchases,
-      customerPayments: inRange(customerPayments ?? []),
-      supplierPayments: filteredSupplierPayments,
-      expenses: filteredExpenses,
-      cashMovements: inRange(cashMovements ?? []),
-      shifts: shiftsInRange,
-    });
-  }, [
-    filteredBills,
-    filteredPurchases,
-    filteredSupplierPayments,
-    filteredExpenses,
-    customerPayments,
-    cashMovements,
-    shifts,
-    range,
-    customFrom,
-    customTo,
-  ]);
   const productSales = useMemo(
     () => summarizeProductSales(filteredBills, billItems ?? [], products ?? [], costAllocations ?? []),
     [filteredBills, billItems, products, costAllocations],
@@ -832,6 +736,14 @@ export function ReportsWorkspace() {
               label={t("common.card")}
               value={formatCurrency(summary.byPayment.card, currency)}
             />
+            {summary.byPayment.bank > 0 && (
+              <StatCard
+                filled
+                tone="info"
+                label={t("common.bank")}
+                value={formatCurrency(summary.byPayment.bank, currency)}
+              />
+            )}
             {/* Mixed is a retired payment method — only shown if historical
                 bills still carry a mixed total. */}
             {summary.byPayment.mixed > 0 && (

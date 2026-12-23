@@ -321,6 +321,17 @@ export interface ProductUnit {
   lastSyncError?: string;
 }
 
+/** A refund event on a bill: money given back and the profit it removes. */
+export interface ReturnEvent {
+  id: string;
+  /** ISO time the return was made. */
+  at: string;
+  /** Amount returned, in the same terms as bill.returnedAmount (includes tax). */
+  amount: number;
+  /** Profit removed, in the same terms as bill.returnedProfit. */
+  profit: number;
+}
+
 export interface Bill {
   id: string;
   billNumber: string;
@@ -366,6 +377,12 @@ export interface Bill {
   returnedAmount?: number;
   returnedProfit?: number;
   lastReturnAt?: string;
+  /**
+   * One entry per return, appended when the return is made. Lets reports put a
+   * refund in the period it was PAID, not the period of the original sale.
+   * Bills returned before this existed have none: see lib/utils/bill-returns.ts.
+   */
+  returnEvents?: ReturnEvent[];
   lastReturnReason?: string;
   syncStatus?: SyncStatus;
   syncedAt?: string;

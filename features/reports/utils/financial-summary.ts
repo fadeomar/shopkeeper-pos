@@ -1,4 +1,5 @@
 import { signedExpenseAmount, expenseCountDelta } from '@/lib/utils/expense-amount';
+import type { ReturnEventRef } from '@/lib/utils/bill-returns';
 import type { Bill, CustomerPayment, Expense, Purchase, SupplierPayment } from '@/types/domain';
 import { getBillNetProfit, getBillNetTotal } from '@/features/bills/utils/bill-summary';
 import { netSplitField, normalizeBillSplit } from '@/lib/utils/bill-split';
@@ -63,6 +64,11 @@ function mergeTotals(...parts: MethodTotals[]): MethodTotals {
 
 type PaymentRecordMethod = 'cash' | 'card' | 'bank' | 'other' | undefined;
 
+function bucketOf(bill: Bill): keyof SalesByMethod {
+  if (bill.paymentMethod === 'card') return channelOf(bill) === 'bank' ? 'bank' : 'card';
+  return bill.paymentMethod;
+}
+
 function methodKey(method: PaymentRecordMethod): keyof Omit<MethodTotals, 'total'> {
   return method ?? 'unspecified';
 }
@@ -75,6 +81,22 @@ export interface FinancialSummaryInput {
   supplierPayments: SupplierPayment[];
   /** Already restricted to the reporting period (by expenseDate, else createdAt). */
   expenses: Expense[];
+  /**
+   * Refund events dated inside the period, from bills of ANY date. When given,
+   * every bill in `bills` is counted at its full sale value and returns are
+   * taken ONLY from these events, so a refund lands in the period it was paid
+   * and a closed period never changes afterwards. When omitted, each bill is
+   * counted net of its own returns (the older, sale-date basis).
+   */
+  returnEvents?: ReturnEventRef[];
+}
+
+export interface SalesByMethod {
+  cash: number;
+  card: number;
+  bank: number;
+  mixed: number;
+  credit: number;
 }
 
 export interface FinancialSummary {
@@ -87,6 +109,8 @@ export interface FinancialSummary {
     taxCollected: number;
     invoiceCount: number;
     averageInvoice: number;
+    /** Net sales including tax, by how each invoice was paid. */
+    byPaymentMethod: SalesByMethod;
   };
   profitability: {
     costOfGoodsSold: number;
@@ -140,29 +164,50 @@ export function buildFinancialSummary(input: FinancialSummaryInput): FinancialSu
   const salesReceipts = emptyMethodTotals();
   let receivableAccrued = 0;
 
+  const byMethod: SalesByMethod = { cash: 0, card: 0, bank: 0, mixed: 0, credit: 0 };
+  const eventMode = input.returnEvents !== undefined;
+
+  // One bill (or refund) contributes `f` of its value. `profit` is passed in
+  // because refunds carry their own profit figure.
+  const contribute = (bill: Bill, f: number, profit: number, sale: boolean) => {
+    const total = Number(bill.totalAmount) || 0;
+    const subtotal = Number(bill.subtotal) || 0;
+    const discount = Number(bill.discountAmount) || 0;
+    const billTax = Number(bill.taxAmount) || 0;
+    tax += billTax * f;
+    netRevenue += (subtotal - discount) * f;
+    netProfit += profit;
+    byMethod[bucketOf(bill)] += total * f;
+    add(salesReceipts, 'cash', (Number(bill.cashAmount) || 0) * f);
+    add(salesReceipts, channelOf(bill), (Number(bill.cardAmount) || 0) * f);
+    receivableAccrued += (Number(bill.creditAmount) || 0) * f;
+    if (sale) {
+      gross += subtotal;
+      discounts += discount;
+    } else {
+      returns += (subtotal - discount) * -f;
+    }
+  };
+
   for (const raw of input.bills) {
     if (raw.status === 'voided') continue; // a void contributes nothing anywhere
     const bill = normalizeBillSplit(raw) as Bill;
     invoiceCount += 1;
     const total = Number(bill.totalAmount) || 0;
-    const netTotal = getBillNetTotal(bill);
-    const ratio = total > 0 ? netTotal / total : 0;
-    const subtotal = Number(bill.subtotal) || 0;
-    const discount = Number(bill.discountAmount) || 0;
-    const billTax = Number(bill.taxAmount) || 0;
-    gross += subtotal;
-    discounts += discount;
-    tax += billTax * ratio;
-    // returns here are the revenue (ex tax) given back: (subtotal - discount) * (1 - ratio)
-    returns += (subtotal - discount) * (1 - ratio);
-    netRevenue += (subtotal - discount) * ratio;
-    netProfit += getBillNetProfit(bill);
-
-    const cash = netSplitField(bill, bill.cashAmount);
-    const electronic = netSplitField(bill, bill.cardAmount);
-    add(salesReceipts, 'cash', cash);
-    add(salesReceipts, channelOf(bill), electronic);
-    receivableAccrued += netSplitField(bill, bill.creditAmount);
+    if (eventMode) {
+      contribute(bill, 1, Number(bill.totalProfit) || 0, true);
+    } else {
+      const ratio = total > 0 ? getBillNetTotal(bill) / total : 0;
+      contribute(bill, ratio, getBillNetProfit(bill), true);
+      returns += ((Number(bill.subtotal) || 0) - (Number(bill.discountAmount) || 0)) * (1 - ratio);
+    }
+  }
+  for (const { bill: raw, event } of input.returnEvents ?? []) {
+    if (raw.status === 'voided') continue;
+    const bill = normalizeBillSplit(raw) as Bill;
+    const total = Number(bill.totalAmount) || 0;
+    const f = total > 0 ? -Math.min(1, event.amount / total) : 0;
+    contribute(bill, f, -event.profit, false);
   }
 
   const netSales = roundMoney(netRevenue);
@@ -212,6 +257,13 @@ export function buildFinancialSummary(input: FinancialSummaryInput): FinancialSu
       taxCollected: roundMoney(tax),
       invoiceCount,
       averageInvoice: invoiceCount > 0 ? roundMoney(netSales / invoiceCount) : 0,
+      byPaymentMethod: {
+        cash: roundMoney(byMethod.cash),
+        card: roundMoney(byMethod.card),
+        bank: roundMoney(byMethod.bank),
+        mixed: roundMoney(byMethod.mixed),
+        credit: roundMoney(byMethod.credit),
+      },
     },
     profitability: {
       costOfGoodsSold: cogs,
@@ -260,20 +312,21 @@ export interface DailyBreakdownRow {
  * Built from the same formulas as the period totals, so the rows always add up
  * to the headline figures.
  */
-export function buildDailyBreakdown(input: Pick<FinancialSummaryInput, 'bills' | 'expenses'>): DailyBreakdownRow[] {
-  const days = new Map<string, { bills: Bill[]; expenses: Expense[] }>();
+export function buildDailyBreakdown(input: Pick<FinancialSummaryInput, 'bills' | 'expenses' | 'returnEvents'>): DailyBreakdownRow[] {
+  const days = new Map<string, { bills: Bill[]; expenses: Expense[]; events: ReturnEventRef[] }>();
   const bucket = (key: string) => {
     const existing = days.get(key);
     if (existing) return existing;
-    const created = { bills: [] as Bill[], expenses: [] as Expense[] };
+    const created = { bills: [] as Bill[], expenses: [] as Expense[], events: [] as ReturnEventRef[] };
     days.set(key, created);
     return created;
   };
   for (const bill of input.bills) bucket(localDateKey(new Date(bill.createdAt))).bills.push(bill);
+  for (const ref of input.returnEvents ?? []) bucket(localDateKey(new Date(ref.event.at))).events.push(ref);
   for (const e of input.expenses) bucket(e.expenseDate || recordDateKey(e.createdAt)).expenses.push(e);
   return Array.from(days.entries())
     .map(([date, rows]) => {
-      const s = buildFinancialSummary({ bills: rows.bills, purchases: [], customerPayments: [], supplierPayments: [], expenses: rows.expenses });
+      const s = buildFinancialSummary({ bills: rows.bills, purchases: [], customerPayments: [], supplierPayments: [], expenses: rows.expenses, returnEvents: input.returnEvents ? rows.events : undefined });
       return {
         date,
         invoiceCount: s.sales.invoiceCount,

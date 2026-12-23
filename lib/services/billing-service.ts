@@ -1,4 +1,6 @@
 import { AppError, AppErrorCode } from "@/lib/errors/app-error";
+import { billReturnEvents } from "@/lib/utils/bill-returns";
+import type { ReturnEvent } from "@/types/domain";
 import { db } from "@/lib/db/schema";
 import { logAudit } from "@/lib/services/audit-service";
 import { SETTINGS_ID, customerRepo } from "@/lib/db/repositories";
@@ -1023,10 +1025,22 @@ export async function returnBillItem(input: {
         });
         await db.stockMovements.add(stockMovement);
       }
+      // Record this return as its own dated event so reports can place the
+      // refund in the period it was paid. A bill returned before events existed
+      // keeps its cumulative total as one synthesized event first, so nothing
+      // already returned is lost or double counted.
+      const priorEvents = billReturnEvents(bill);
+      const returnEvent: ReturnEvent = {
+        id: createId("ret"),
+        at: now,
+        amount: roundMoney(nextReturnedAmount - (bill.returnedAmount ?? 0)),
+        profit: roundMoney(nextReturnedProfit - (bill.returnedProfit ?? 0)),
+      };
       await db.bills.update(bill.id, {
         status: allReturned ? "returned" : "partially_returned",
         returnedAmount: nextReturnedAmount,
         returnedProfit: nextReturnedProfit,
+        returnEvents: [...priorEvents, returnEvent],
         lastReturnAt: now,
         lastReturnReason: reason,
         notes: appendBillNote(
