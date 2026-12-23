@@ -2,15 +2,15 @@ import type { Expense } from '@/types/domain';
 
 /**
  * Expenses are append-only. A correction is a SEPARATE reversal row
- * (`reversalOf` = the original expense id) that carries the same positive
- * amount, method, category and beneficiary as the original. Every total treats
- * a reversal as a negative expense, so the original and its reversal net to
- * zero exactly once, in the same report period (the reversal copies the
- * original's date) and, for cash, the drawer gets the money back once.
+ * (`reversalOf` = the original expense id) that carries the NEGATIVE of the
+ * original's amount, with the same method, category and beneficiary. Because
+ * the amount is stored signed, every total that simply sums amounts (including
+ * older app builds that know nothing about reversals) nets the original and
+ * its reversal to zero exactly once, in the same report period (the reversal
+ * copies the original's date) and, for cash, the drawer gets the money back once.
  */
 export function signedExpenseAmount(expense: Pick<Expense, 'amount' | 'reversalOf'>): number {
-  const amount = Number(expense.amount) || 0;
-  return expense.reversalOf ? -amount : amount;
+  return Number(expense.amount) || 0;
 }
 
 /** +1 for an expense, -1 for a reversal, so a reversed expense counts as zero. */

@@ -336,7 +336,8 @@ function normalizeExpense(
     ...expense,
     category: expense.category ?? "other",
     paymentMethod: expense.paymentMethod ?? "cash",
-    amount: Math.max(0, finiteNumber(expense.amount)),
+    // A reversal row is stored negative; everything else must not be.
+    amount: expense.reversalOf ? -Math.abs(finiteNumber(expense.amount)) : Math.max(0, finiteNumber(expense.amount)),
     createdAt: expense.createdAt || syncedAt,
     ...syncedMeta(syncedAt),
   } as Expense;

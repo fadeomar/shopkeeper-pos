@@ -914,8 +914,8 @@ export interface Expense {
   expenseDate?: string;
   /**
    * Set on a REVERSAL row only: the id of the expense it cancels. The original
-   * is never changed. Totals treat a reversal as a negative expense; the
-   * reason is stored in `note`. See lib/utils/expense-amount.ts.
+   * is never changed. The reversal's `amount` is the NEGATIVE of the original's,
+   * so plain sums net to zero; the reason is stored in `note`. See lib/utils/expense-amount.ts.
    */
   reversalOf?: string;
   createdAt: string;

@@ -89,7 +89,12 @@ export interface ExpenseFilters {
   search?: string;
 }
 
-export async function listExpenses(filters: ExpenseFilters = {}, limit = 500): Promise<Expense[]> {
+/**
+ * All matching expenses, newest first. There is NO default cap: totals, the
+ * Reversed flags and reports must see every row. Screens paginate the result in
+ * memory (the table pages 10-50 rows at a time); pass `limit` only for a preview.
+ */
+export async function listExpenses(filters: ExpenseFilters = {}, limit?: number): Promise<Expense[]> {
   let collection;
   if (filters.shiftId) {
     collection = db.expenses.where('shiftId').equals(filters.shiftId);
@@ -116,7 +121,7 @@ export async function listExpenses(filters: ExpenseFilters = {}, limit = 500): P
     }
   }
   rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return rows.slice(0, limit);
+  return limit === undefined ? rows : rows.slice(0, limit);
 }
 
 /**
@@ -192,7 +197,8 @@ export async function reverseExpense(input: ReverseExpenseInput): Promise<Expens
     const row: Expense = {
       id: reversalIdFor(original.id),
       category: original.category,
-      amount: original.amount,
+      // Stored negative so any total that sums amounts nets the pair, even in older builds.
+      amount: -original.amount,
       paymentMethod: original.paymentMethod,
       payee: original.payee,
       note: reason,
@@ -220,7 +226,7 @@ export async function reverseExpense(input: ReverseExpenseInput): Promise<Expens
     action: 'expense_reverse',
     entityId: reversal.reversalOf,
     entityLabel: `${reversal.category}${reversal.payee ? ` — ${reversal.payee}` : ''}`,
-    summary: `${reversal.amount} (${reversal.paymentMethod}) reversal ${reversal.id}`,
+    summary: `${-reversal.amount} (${reversal.paymentMethod}) reversal ${reversal.id}`,
     reason,
     shiftId: reversal.shiftId,
   });

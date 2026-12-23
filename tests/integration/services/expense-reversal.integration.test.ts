@@ -33,7 +33,7 @@ describe('expense reversal (EXP-003)', () => {
 
     // original untouched, reversal is a separate row pointing at it
     expect(await db.expenses.get(wrong.id)).toEqual(wrong);
-    expect(reversal).toMatchObject({ reversalOf: wrong.id, amount: 80, paymentMethod: 'cash', payee: 'Cafe', note: 'entered twice', shiftId: shift.id });
+    expect(reversal).toMatchObject({ reversalOf: wrong.id, amount: -80, paymentMethod: 'cash', payee: 'Cafe', note: 'entered twice', shiftId: shift.id });
     expect(await db.expenses.count()).toBe(3);
 
     // drawer: the 80 comes back once
@@ -42,6 +42,8 @@ describe('expense reversal (EXP-003)', () => {
 
     const rows = await listExpenses();
     expect(summarizeReportExpenses(rows)).toMatchObject({ total: 100, cashPaidOut: 100, expenseCount: 1 });
+    // backward compatibility: a build that knows nothing about reversals and just sums amounts still nets to 100
+    expect(rows.reduce((n, e) => n + e.amount, 0)).toBe(100);
     const fin = buildFinancialSummary({ bills: [], purchases: [], customerPayments: [], supplierPayments: [], expenses: rows });
     expect(fin.profitability.operatingExpenses).toBe(100);
     expect(fin.profitability.expenseCount).toBe(1);
@@ -122,5 +124,20 @@ describe('expense reversal (EXP-003)', () => {
     const reversal = await reverseExpense({ expenseId: e.id, reason: 'refunded by supplier' });
     expect(reversal.shiftId).toBe(second.id);
     expect((await computeExpectedCash(second)).expectedCash).toBe(120);
+  });
+
+  it('listExpenses has no hidden 500-row cap, so totals and reversal flags see every row', async () => {
+    const rows = Array.from({ length: 620 }, (_, n) => ({
+      id: `exp_bulk_${n}`, category: 'other' as const, amount: 1, paymentMethod: 'bank' as const,
+      createdAt: new Date(2026, 0, 1, 0, 0, n).toISOString(), syncStatus: 'synced' as const,
+    }));
+    await db.expenses.bulkAdd(rows);
+    const all = await listExpenses();
+    expect(all).toHaveLength(620);
+    expect(summarizeReportExpenses(all).total).toBe(620);
+    expect(await listExpenses({}, 50)).toHaveLength(50); // an explicit preview limit still works
+    // the OLDEST row can still be reversed and is netted
+    await reverseExpense({ expenseId: 'exp_bulk_0', reason: 'oldest row' });
+    expect(summarizeReportExpenses(await listExpenses()).total).toBe(619);
   });
 });
