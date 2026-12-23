@@ -736,6 +736,7 @@ export const en: TranslationDict = {
     yesterday: "Yesterday",
     lastMonth: "Last month",
     dailyBreakdownTitle: "Day by day",
+    deviceDataNote: "Times use this device's time zone ({{zone}}). {{expenses}} expense records in this period; {{pending}} sales and expense records here are not yet synced, so other devices will not show them yet.",
     colDate: "Date",
     grossSales: "Gross sales",
     discountsTotal: "Discounts",

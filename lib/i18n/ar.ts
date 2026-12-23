@@ -729,6 +729,7 @@ export const ar: TranslationDict = {
     yesterday: "أمس",
     lastMonth: "الشهر الماضي",
     dailyBreakdownTitle: "يوماً بيوم",
+    deviceDataNote: "تستخدم الأوقات المنطقة الزمنية لهذا الجهاز ({{zone}}). {{expenses}} سجل مصروفات في هذه الفترة؛ {{pending}} من سجلات المبيعات والمصروفات هنا لم تتم مزامنتها بعد، لذا لن تظهر على الأجهزة الأخرى بعد.",
     colDate: "التاريخ",
     grossSales: "إجمالي المبيعات",
     discountsTotal: "الخصومات",

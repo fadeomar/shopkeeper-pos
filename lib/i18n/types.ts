@@ -708,6 +708,7 @@ export interface TranslationDict {
     yesterday: string;
     lastMonth: string;
     dailyBreakdownTitle: string;
+    deviceDataNote: string;
     colDate: string;
     grossSales: string;
     discountsTotal: string;

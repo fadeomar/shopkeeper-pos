@@ -589,6 +589,20 @@ export function ReportsWorkspace() {
         )}
       </section>
 
+      {/* Where these numbers come from, so a gap against another device can be traced:
+          this device's time zone and how many of the period's records are not yet
+          synced (another device only sees synced records). */}
+      <p className="text-xs text-slate-500">
+        {t("reports.deviceDataNote", {
+          zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          expenses: String(period.expenses.length),
+          pending: String(
+            period.expenses.filter((e) => e.syncStatus !== "synced").length +
+              period.bills.filter((b) => b.syncStatus !== "synced").length,
+          ),
+        })}
+      </p>
+
       {dailyBreakdown.length > 1 && (
         <section>
           <ReportPanel title={t("reports.dailyBreakdownTitle")}>
