@@ -54,6 +54,26 @@ screen was open.
 | Inventory search | The movement list applies type and date filters BEFORE the limit (an old match is no longer hidden behind newer rows) and pages with a "Show 1000 more" button instead of a hard cap. Product lookup states its basis (sale date). |
 | Report traceability (FIN-001) | Under every report period: this device's time zone, how many expense records are in the period, and how many sales and expense records are not yet synced. |
 
+## Final QA fixes (manual QA on the Vercel preview)
+| # | Finding | Cause and fix |
+|---|---|---|
+| 1 | "Customer payments received" showed 0.00 while the movement table showed 100.00 by bank | The card read the CASH-only drawer figure. It now totals every method (cash, card, bank, other) with "cash X, other methods Y" under it. The drawer figure stays cash only. Debt collections remain receipts, never sales revenue. |
+| 2 | "Expected cash" 160 on the summary vs -440 in reconciliation and on the shift screen | The card was cash taken from SALES only. It is replaced by "Expected cash in drawer" (opening cash plus cash in minus cash out: the same figure as reconciliation, the shift screen and the Z report). Cash from sales stays in the money-movement table. A warning shows on Reports, in the reconciliation panel and on the Z report when the expected drawer is negative. Formulas unchanged. |
+| 3 | Credit 500 / 240 shown after balances were 0 / 140 | Those are credit CREATED in the period (historic values, unchanged). They are relabelled "Credit sales in this period (unpaid at sale)" and "Credit purchases in this period (unpaid at purchase)" with a note. A new group "Outstanding balances now" shows what is owed today (customers owe you, you owe suppliers) from the ledgers, after all payments and returns. |
+| 4 | Opening a shift | A confirmation dialog shows the cashier and the opening cash with Confirm and Cancel. Zero is valid. A synchronous guard stops a double submit. |
+| 5 | Shifts opened by mistake | `cancelEmptyShift`: needs `canVoid` and a reason; refused when the shift holds any bill, purchase, supplier or customer payment, expense (including reversals) or cash movement. The shift is never deleted: it keeps `cancelledAt`, `cancelledReason`, `cancelledByName`; status stays `closed` (older builds read it as an ordinary closed shift); expected and counted cash are 0; audited as `shift_cancel`; synced. A cancelled shift is excluded from the expected drawer so its opening cash is never counted. History shows "Cancelled: reason". Only an open shift can be cancelled from the screen. |
+| 6 | Arabic expense button | "عكس" is now "إلغاء المصروف" (button, title, confirm, toasts, audit label). Logic unchanged: append-only reversal, `canVoid`, mandatory reason, audit. No hard delete. |
+| 7 | Supplier statement dated 1 Jan 1970 | A ledger row with no opening balance carries the default 0 and no date, and the history helper turned that into a dated entry. A bare amount now counts only with a date, so no opening balance means no row. The customer statement had the same defect. |
+| 8 | Inventory shows "{count}" | `movementCount` and `movementCapped` used single braces. Fixed in English and Arabic. A new test fails on any single-brace placeholder; it also found and fixed `purchases.quickProductSupplierNote`. |
+| 9 | Raw ids in tables | Cash and expense tables, the cash shift filter and the expense CSV show "date, time, cashier" for a shift. Customer and supplier statements show how a payment was made (cash, card, bank) instead of its UUID. Ids stay on the records. |
+| 10 | Reports layout | Cards are grouped under headings: Sales and profit (gross sales, discounts and returns, net sales, total sales incl. tax, cost of goods sold, gross profit, operating expenses, net operating profit, margin, invoices); Money received and drawer cash; Purchases and supplier payments; Outstanding balances now. The duplicate "gross profit before expenses" and "net profit after expenses" cards were removed (same figures as gross profit and net operating profit). Existing components and tokens only. |
+| 11 | Return receipt | Receipt (screen, print and shared text) keeps the original total, returned value and net total, and adds: paid at sale, refunded to customer, debt reduced (credit part, if any), net paid. Derived from the return events; the invoice snapshot is not changed. |
+
+## Upgrade and backward compatibility (final QA stretch)
+- **No schema or rules change.** The Dexie version is still 18 (asserted by a test). Every new field is optional: shifts gain `cancelledAt`, `cancelledReason`, `cancelledByName`; earlier stretches added opening balances, `returnEvents`, `reversalOf`, `electronicChannel`. Cloud documents use the existing generic rule (emulator tests cover the new shift fields).
+- **Evidence:** `tests/integration/services/upgrade-compat.integration.test.ts` writes records in the exact shape the production build writes (customer and supplier with no opening fields, an open shift, a credit bill returned before events existed, a cash expense, a waiting sync job) straight into IndexedDB with no migration step, then uses them through this build. Balances are unchanged, the legacy return becomes one event with unchanged FIFO profit, the old shift closes and is protected from cancellation, and a legacy expense can be reversed once with the original and the waiting sync job untouched.
+- **Not tested (stated, not assumed):** a real production database export, a physical phone or tablet, and a real second device syncing against real Firestore. Accounts, store memberships, products, stock and FIFO lots are not written differently by any change in this PR; bills, purchases, customers, suppliers, expenses and shifts only gain optional fields.
+
 ## Independent review of this branch
 No human or automated review had been left on PR #36, so a high-effort review of the branch diff against `main` was run: six findings. All six are now resolved: a cash reversal could credit a drawer that was never debited (fixed); the full sync did one cloud read per customer (fixed); concurrent first opening balances lost one silently (fixed, both kept and flagged); the statement showed only the latest opening entry (fixed, every entry listed); the Z report had its own totals (fixed, one shared computation); the 500-row cap on expenses (removed).
 
@@ -75,18 +95,18 @@ No human or automated review had been left on PR #36, so a high-effort review of
 | Command | Result |
 |---|---|
 | `npm run typecheck` | passed |
-| `npm test` | passed: 255 unit, 198 integration, 56 component |
+| `npm test` | passed: 264 unit, 208 integration, 56 component |
 | `npm run verify` | passed (typecheck, rules smoke check, accounting smoke check) |
 | `npm run build` | passed |
-| `npm run test:e2e` desktop-chrome | 22 passed, 0 failed, 3 skipped, 1 flaky (the logged-out login page timed out once under load and passed on retry) |
-| `npm run test:e2e` mobile-chrome | 12 passed, 0 failed, 14 skipped (desktop-only tests) |
-| `npm run test:rules` | passed with the Firestore emulator (JDK 21 installed with approval): 27 tests, 15 existing plus 12 new for opening balances, signed expense reversals and return events (owner allowed; another signed-in user and an unauthenticated client denied). `firestore.rules` is unchanged. |
+| `npm run test:e2e` desktop-chrome and mobile-chrome, one run (installed Chrome) | 36 passed, 0 failed, 18 skipped (desktop-only tests are skipped on mobile). Includes the new shift-confirmation and shift-cancel tests. |
+| `npm run test:rules` | passed with the Firestore emulator (JDK 21 installed with approval): 30 tests, 15 existing plus 15 new for opening balances, signed expense reversals, return events and cancelled shifts (owner allowed; another signed-in user and an unauthenticated client denied). `firestore.rules` is unchanged. |
 
 ## Deployment and rollback
-No schema version change, no migration, no Firestore rules change. Rollback is a revert of the branch. Old app
-versions that read a bank-transfer record treat it as card.
+No schema version change, no migration, no Firestore rules change.
 
-**Mixed-version rollout.** No schema version change, no migration, no rules change; rollback is a revert.
+**Rollback is NOT just a code revert once new records exist.** After release, shops may have written expense reversals (negative amounts), opening-balance history, return events, bank-transfer records and cancelled shifts. Reverting the code leaves those records in IndexedDB and the cloud. The older build then ignores opening balances (wrong customer and supplier balances), ignores return events and cancellation fields, shows reversals as negative rows, and would clamp a negative reversal to zero if a device is restored from the cloud. Safe recovery: (1) tell staff to stop recording the new kinds of record, (2) if a revert is unavoidable, export each shop's backup first and note which shops hold reversals or opening balances, (3) never restore a device from the cloud while on the older build, (4) prefer a patched build going forward over a revert for any shop that already holds new records. Releasing in two steps (build first, tell shops to use reversals and opening balances only once every device has updated) removes most of the risk.
+
+**Mixed-version rollout.** No schema version change, no migration, no rules change. A revert alone is not a safe rollback (see above).
 - *Expense reversals* are stored negative, so an older build that only sums amounts still nets them correctly (it shows a negative row and counts two rows). An older build restoring from the cloud would clamp a negative amount to zero on restore, so update every device before restoring one.
 - *Opening balances:* an older build ignores them (its customer balance lacks the opening amount) and pushes whole records without them. The next new build that pushes or pulls that record restores them from its own history, so nothing is lost, but the older device shows the wrong balance until it updates.
 - *Return events:* an older build that processes a return updates the cumulative amount but not the events; the new build turns the gap into an event at the last return time, so refunds are never lost.
