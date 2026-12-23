@@ -624,6 +624,13 @@ export interface TranslationDict {
     openingBalanceNote: string;
     openingBalanceSaved: string;
     openingBalanceFailed: string;
+    openingBalanceCorrect: string;
+    openingBalanceCorrectTitle: string;
+    openingBalanceCorrectDesc: string;
+    openingBalanceReason: string;
+    openingBalanceCorrected: string;
+    openingBalanceHistory: string;
+    openingBalanceVersion: string;
     openingBalanceRecorded: string;
     statementOpeningBalance: string;
     recordPaymentDesc: string;
@@ -1507,6 +1514,13 @@ export interface TranslationDict {
     openingBalanceNote: string;
     openingBalanceSaved: string;
     openingBalanceFailed: string;
+    openingBalanceCorrect: string;
+    openingBalanceCorrectTitle: string;
+    openingBalanceCorrectDesc: string;
+    openingBalanceReason: string;
+    openingBalanceCorrected: string;
+    openingBalanceHistory: string;
+    openingBalanceVersion: string;
     openingBalanceRecorded: string;
     statementOpeningBalance: string;
     recordPaymentDesc: string;
@@ -1851,6 +1865,8 @@ export interface TranslationDict {
     EXPENSE_REVERSAL_REASON_REQUIRED: string;
     OPENING_BALANCE_ALREADY_SET: string;
     OPENING_BALANCE_INVALID: string;
+    OPENING_BALANCE_NOT_SET: string;
+    OPENING_BALANCE_REASON_REQUIRED: string;
     // Import
     IMPORT_DUPLICATES: string;
   };

@@ -29,7 +29,20 @@ test.describe('authenticated opening balances', () => {
     await expect(details.getByText(/opening balance:/i)).toContainText('300.00');
     // Recorded once: the add action is gone and the row balance includes it.
     await expect(details.getByRole('button', { name: /add opening balance/i })).toHaveCount(0);
+
+    // A later change is a reasoned correction that keeps the earlier entry.
+    await details.getByRole('button', { name: /^correct$/i }).click();
+    const fix = page.getByRole('dialog', { name: /correct opening balance/i });
+    await expect(fix).toBeVisible();
+    await expect(fix.getByRole('button', { name: /^correct$/i })).toBeDisabled(); // reason required
+    await fix.getByRole('textbox').first().fill('250');
+    await fix.getByRole('textbox', { name: /reason for the correction/i }).fill('Wrong figure copied');
+    await fix.getByRole('button', { name: /^correct$/i }).click();
+    await expect(page.getByText(/opening balance corrected/i).first()).toBeVisible();
+    await expect(details.getByText(/opening balance:/i)).toContainText('250.00');
+    await details.getByText(/^history$/i).click();
+    await expect(details.getByText(/version 1/i)).toContainText('300.00');
     await details.getByRole('button', { name: /^close$/i }).first().click();
-    await expect(page.getByRole('row', { name: new RegExp(customerName) })).toContainText('300.00');
+    await expect(page.getByRole('row', { name: new RegExp(customerName) })).toContainText('250.00');
   });
 });

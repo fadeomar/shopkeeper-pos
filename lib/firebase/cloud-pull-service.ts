@@ -10,6 +10,7 @@ import {
   mergedSequences,
 } from '@/lib/services/settings-sync-fields';
 import { normalizeBillSplit } from '@/lib/utils/bill-split';
+import { mergeOpeningBalance, openingBalanceDiffers } from '@/lib/utils/opening-balance';
 import type { AuditEvent, Bill, BillItem, BillItemCostAllocation, CashMovement, Customer, CustomerPayment, Expense, InventoryLot, Product, ProductUnit, Purchase, PurchaseItem, Settings, Shift, StockMovement, Supplier, SupplierPayment, SyncEntity, SyncQueueItem } from '@/types/domain';
 
 const PRODUCT_FIELDS: Array<keyof Product> = [
@@ -352,7 +353,14 @@ async function pullCustomers(uid: string): Promise<void> {
       const pendingJob = await getPendingLocalJob('customer', local.id);
       if (pendingJob) continue;
       if (!isCloudNewer(local.syncedAt, cloud.syncedAt)) continue;
-      await db.customers.put({ ...cloud, syncStatus: 'synced', lastSyncError: undefined });
+      // Never let an older cloud copy roll back a newer opening balance held
+      // locally: keep the higher version and push it again.
+      const merged = mergeOpeningBalance(cloud, local, false);
+      const localAhead = openingBalanceDiffers(merged, cloud);
+      await db.customers.put({ ...merged, syncStatus: localAhead ? 'pending' : 'synced', lastSyncError: undefined });
+      if (localAhead) {
+        await db.syncQueue.put(buildSyncQueueItem({ entity: 'customer', entityId: cloud.id, operation: 'upsert' }));
+      }
     }
   });
 }
@@ -371,7 +379,14 @@ async function pullSuppliers(uid: string): Promise<void> {
       const pendingJob = await getPendingLocalJob('supplier', local.id);
       if (pendingJob) continue;
       if (!isCloudNewer(local.syncedAt, cloud.syncedAt)) continue;
-      await db.suppliers.put({ ...cloud, syncStatus: 'synced', lastSyncError: undefined });
+      // Never let an older cloud copy roll back a newer opening balance held
+      // locally: keep the higher version and push it again.
+      const merged = mergeOpeningBalance(cloud, local, false);
+      const localAhead = openingBalanceDiffers(merged, cloud);
+      await db.suppliers.put({ ...merged, syncStatus: localAhead ? 'pending' : 'synced', lastSyncError: undefined });
+      if (localAhead) {
+        await db.syncQueue.put(buildSyncQueueItem({ entity: 'supplier', entityId: cloud.id, operation: 'upsert' }));
+      }
     }
   });
 }

@@ -10,6 +10,7 @@ import { netSplitField, normalizeBillSplit } from "@/lib/utils/bill-split";
 import type { Bill, Customer, CustomerPayment } from "@/types/domain";
 import { assertPermission } from '@/lib/services/permission-service';
 import { roundMoney } from '@/lib/utils/money';
+import { applyOpeningBalanceEntry, isValidDateKey, type OpeningBalanceEntry } from '@/lib/utils/opening-balance';
 import { assertSubscriptionCanWrite } from '@/lib/services/subscription-service';
 
 export interface CustomerLedgerRow {
@@ -22,6 +23,9 @@ export interface CustomerLedgerRow {
   // Debt carried over from before the shop used the app (0 when none).
   openingBalance: number;
   openingBalanceDate?: string;
+  // True once an opening balance was recorded (even if later corrected to 0).
+  openingBalanceIsSet: boolean;
+  openingBalanceHistory: OpeningBalanceEntry[];
   balanceDue: number;
   billCount: number;
   lastActivityAt: string;
@@ -139,6 +143,8 @@ function createEmptyRow(
     paidOnBills: 0,
     payments: 0,
     openingBalance: 0,
+    openingBalanceIsSet: false,
+    openingBalanceHistory: [],
     balanceDue: 0,
     billCount: 0,
     lastActivityAt: "",
@@ -164,6 +170,8 @@ function buildCustomerLedger(
       payments: 0,
       openingBalance: customer.openingBalance ?? 0,
       openingBalanceDate: customer.openingBalanceDate,
+      openingBalanceIsSet: customer.openingBalance !== undefined,
+      openingBalanceHistory: customer.openingBalanceHistory ?? [],
       balanceDue: 0,
       billCount: 0,
       lastActivityAt: customer.updatedAt || customer.createdAt || "",
@@ -329,46 +337,53 @@ export async function recordCustomerPayment(input: {
 }
 
 /**
- * Record the debt a customer already owed before the shop started using the
- * app. It is set once and never edited (a mistake needs a documented
- * adjustment, which is not built yet), so the ledger stays an audit trail.
- * It raises the customer's balance only. It is not a sale: it adds nothing to
- * sales, profit, cash or stock, and is not counted in the daily reports.
+ * Record, or correct, the debt a customer already owed before the shop started
+ * using the app.
+ *
+ * The first entry needs an amount above zero. Any later entry is a CORRECTION:
+ * it needs a reason, may set the amount to zero, and is appended to the
+ * history rather than overwriting it (the version number goes up, so a stale
+ * device can never roll it back, see lib/utils/opening-balance.ts). It raises
+ * or lowers the customer's balance only. It is not a sale, so it adds nothing
+ * to sales, profit, cash or stock and is not counted in the daily reports.
  */
-export async function setCustomerOpeningBalance(input: {
-  customerId: string;
-  amount: number;
-  asOfDate: string; // YYYY-MM-DD
-  note?: string;
-}): Promise<Customer> {
+async function writeCustomerOpeningBalance(
+  input: {
+    customerId: string;
+    amount: number;
+    asOfDate: string; // YYYY-MM-DD
+    note?: string;
+    reason?: string;
+  },
+  mode: "set" | "correct",
+): Promise<Customer> {
   await assertSubscriptionCanWrite();
   await assertPermission("canEditCost");
   const amount = roundMoney(Number(input.amount));
   if (!input.customerId) throw new AppError(AppErrorCode.CUSTOMER_REQUIRED);
-  if (
-    !Number.isFinite(amount) ||
-    amount <= 0 ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(input.asOfDate)
-  ) {
+  const minimum = mode === "set" ? 0.005 : 0;
+  if (!Number.isFinite(amount) || amount < minimum || !isValidDateKey(input.asOfDate)) {
     throw new AppError(AppErrorCode.OPENING_BALANCE_INVALID);
+  }
+  if (mode === "correct" && !input.reason?.trim()) {
+    throw new AppError(AppErrorCode.OPENING_BALANCE_REASON_REQUIRED);
   }
 
   const now = nowIso();
-  const updated = await db.transaction(
+  const { updated, previous } = await db.transaction(
     "rw",
     [db.customers, db.syncQueue],
     async () => {
       const existing = await db.customers.get(input.customerId);
       if (!existing) throw new AppError(AppErrorCode.CUSTOMER_REQUIRED);
-      if (existing.openingBalance !== undefined) {
+      if (mode === "set" && existing.openingBalance !== undefined) {
         throw new AppError(AppErrorCode.OPENING_BALANCE_ALREADY_SET);
       }
+      if (mode === "correct" && existing.openingBalance === undefined) {
+        throw new AppError(AppErrorCode.OPENING_BALANCE_NOT_SET);
+      }
       const next: Customer = {
-        ...existing,
-        openingBalance: amount,
-        openingBalanceDate: input.asOfDate,
-        openingBalanceNote: input.note?.trim() || undefined,
-        openingBalanceRecordedAt: now,
+        ...applyOpeningBalanceEntry(existing, { ...input, amount }, now),
         updatedAt: now,
         syncStatus: "pending",
         lastSyncError: undefined,
@@ -381,7 +396,7 @@ export async function setCustomerOpeningBalance(input: {
           operation: "upsert",
         }),
       );
-      return next;
+      return { updated: next, previous: existing.openingBalance };
     },
   );
 
@@ -394,9 +409,31 @@ export async function setCustomerOpeningBalance(input: {
     action: "opening_balance",
     entityId: updated.id,
     entityLabel: updated.name,
-    summary: `${amount} as of ${input.asOfDate}`,
-    reason: updated.openingBalanceNote,
+    summary:
+      mode === "set"
+        ? `${amount} as of ${input.asOfDate}`
+        : `${previous} -> ${amount} as of ${input.asOfDate} (v${updated.openingBalanceVersion})`,
+    reason: mode === "set" ? updated.openingBalanceNote : input.reason?.trim(),
   });
 
   return updated;
+}
+
+export function setCustomerOpeningBalance(input: {
+  customerId: string;
+  amount: number;
+  asOfDate: string;
+  note?: string;
+}): Promise<Customer> {
+  return writeCustomerOpeningBalance(input, "set");
+}
+
+export function correctCustomerOpeningBalance(input: {
+  customerId: string;
+  amount: number;
+  asOfDate: string;
+  reason: string;
+  note?: string;
+}): Promise<Customer> {
+  return writeCustomerOpeningBalance(input, "correct");
 }

@@ -10,6 +10,7 @@ import { netSplitField, normalizeBillSplit } from '@/lib/utils/bill-split';
 import type { Purchase, Supplier, SupplierPayment } from '@/types/domain';
 import { assertPermission } from '@/lib/services/permission-service';
 import { roundMoney } from '@/lib/utils/money';
+import { applyOpeningBalanceEntry, isValidDateKey, type OpeningBalanceEntry } from '@/lib/utils/opening-balance';
 import { assertSubscriptionCanWrite } from '@/lib/services/subscription-service';
 
 /**
@@ -35,6 +36,9 @@ export interface SupplierLedgerRow {
   payments: number;           // debt-settlement payments after purchase
   openingBalance: number;     // debt carried over from before the app (0 when none)
   openingBalanceDate?: string;
+  // True once an opening balance was recorded (even if later corrected to 0).
+  openingBalanceIsSet: boolean;
+  openingBalanceHistory: OpeningBalanceEntry[];
   balanceOwed: number;        // = creditPurchases + openingBalance − payments
   purchaseCount: number;
   lastActivityAt: string;
@@ -75,6 +79,8 @@ function createEmptyRow(key: string, name = 'Unknown supplier', phone?: string):
     paidOnPurchases: 0,
     payments: 0,
     openingBalance: 0,
+    openingBalanceIsSet: false,
+    openingBalanceHistory: [],
     balanceOwed: 0,
     purchaseCount: 0,
     lastActivityAt: '',
@@ -126,6 +132,8 @@ function buildSupplierLedger(
       ...createEmptyRow(supplier.id, supplier.name, supplier.phone),
       openingBalance: supplier.openingBalance ?? 0,
       openingBalanceDate: supplier.openingBalanceDate,
+      openingBalanceIsSet: supplier.openingBalance !== undefined,
+      openingBalanceHistory: supplier.openingBalanceHistory ?? [],
     });
   }
 
@@ -283,41 +291,46 @@ export async function recordSupplierPayment(input: {
 }
 
 /**
- * Record what we already owed a supplier before the shop started using the
- * app. Set once, never edited in place. It raises the amount owed only: it is
- * not a purchase, adds no stock or cost, and moves no cash.
+ * Record, or correct, what we already owed a supplier before the shop started
+ * using the app. Same rules as the customer version: the first entry needs an
+ * amount above zero, later entries are reasoned corrections appended to the
+ * history (version bumped so a stale device cannot roll them back). It is not
+ * a purchase: no stock, cost or cash moves.
  */
-export async function setSupplierOpeningBalance(input: {
-  supplierId: string;
-  amount: number;
-  asOfDate: string; // YYYY-MM-DD
-  note?: string;
-}): Promise<Supplier> {
+async function writeSupplierOpeningBalance(
+  input: {
+    supplierId: string;
+    amount: number;
+    asOfDate: string; // YYYY-MM-DD
+    note?: string;
+    reason?: string;
+  },
+  mode: 'set' | 'correct',
+): Promise<Supplier> {
   await assertSubscriptionCanWrite();
   await assertPermission('canEditCost');
   const amount = roundMoney(Number(input.amount));
   if (!input.supplierId) throw new AppError(AppErrorCode.SUPPLIER_REQUIRED);
-  if (
-    !Number.isFinite(amount) ||
-    amount <= 0 ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(input.asOfDate)
-  ) {
+  const minimum = mode === 'set' ? 0.005 : 0;
+  if (!Number.isFinite(amount) || amount < minimum || !isValidDateKey(input.asOfDate)) {
     throw new AppError(AppErrorCode.OPENING_BALANCE_INVALID);
+  }
+  if (mode === 'correct' && !input.reason?.trim()) {
+    throw new AppError(AppErrorCode.OPENING_BALANCE_REASON_REQUIRED);
   }
 
   const now = nowIso();
-  const updated = await db.transaction('rw', [db.suppliers, db.syncQueue], async () => {
+  const { updated, previous } = await db.transaction('rw', [db.suppliers, db.syncQueue], async () => {
     const existing = await db.suppliers.get(input.supplierId);
     if (!existing) throw new AppError(AppErrorCode.SUPPLIER_REQUIRED);
-    if (existing.openingBalance !== undefined) {
+    if (mode === 'set' && existing.openingBalance !== undefined) {
       throw new AppError(AppErrorCode.OPENING_BALANCE_ALREADY_SET);
     }
+    if (mode === 'correct' && existing.openingBalance === undefined) {
+      throw new AppError(AppErrorCode.OPENING_BALANCE_NOT_SET);
+    }
     const next: Supplier = {
-      ...existing,
-      openingBalance: amount,
-      openingBalanceDate: input.asOfDate,
-      openingBalanceNote: input.note?.trim() || undefined,
-      openingBalanceRecordedAt: now,
+      ...applyOpeningBalanceEntry(existing, { ...input, amount }, now),
       updatedAt: now,
       syncStatus: 'pending',
       lastSyncError: undefined,
@@ -326,7 +339,7 @@ export async function setSupplierOpeningBalance(input: {
     await db.syncQueue.put(
       buildSyncQueueItem({ entity: 'supplier', entityId: next.id, operation: 'upsert' }),
     );
-    return next;
+    return { updated: next, previous: existing.openingBalance };
   });
 
   if (typeof window !== 'undefined') {
@@ -338,9 +351,31 @@ export async function setSupplierOpeningBalance(input: {
     action: 'opening_balance',
     entityId: updated.id,
     entityLabel: updated.name,
-    summary: `${amount} as of ${input.asOfDate}`,
-    reason: updated.openingBalanceNote,
+    summary:
+      mode === 'set'
+        ? `${amount} as of ${input.asOfDate}`
+        : `${previous} -> ${amount} as of ${input.asOfDate} (v${updated.openingBalanceVersion})`,
+    reason: mode === 'set' ? updated.openingBalanceNote : input.reason?.trim(),
   });
 
   return updated;
+}
+
+export function setSupplierOpeningBalance(input: {
+  supplierId: string;
+  amount: number;
+  asOfDate: string;
+  note?: string;
+}): Promise<Supplier> {
+  return writeSupplierOpeningBalance(input, 'set');
+}
+
+export function correctSupplierOpeningBalance(input: {
+  supplierId: string;
+  amount: number;
+  asOfDate: string;
+  reason: string;
+  note?: string;
+}): Promise<Supplier> {
+  return writeSupplierOpeningBalance(input, 'correct');
 }

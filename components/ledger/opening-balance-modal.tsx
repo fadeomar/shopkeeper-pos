@@ -16,10 +16,14 @@ interface OpeningBalanceModalProps {
   asOfLabel: string;
   noteLabel: string;
   saveLabel: string;
+  /** When set, the form is a CORRECTION: a reason is required and zero is allowed. */
+  reasonLabel?: string;
+  initialAmount?: number;
+  initialDate?: string;
   currency: string;
   onClose: () => void;
   /** Throws on failure; the caller shows the error toast. */
-  onSave: (input: { amount: number; asOfDate: string; note: string }) => Promise<void>;
+  onSave: (input: { amount: number; asOfDate: string; note: string; reason: string }) => Promise<void>;
 }
 
 /**
@@ -34,6 +38,9 @@ export function OpeningBalanceModal({
   asOfLabel,
   noteLabel,
   saveLabel,
+  reasonLabel,
+  initialAmount = 0,
+  initialDate,
   currency,
   onClose,
   onSave,
@@ -42,23 +49,31 @@ export function OpeningBalanceModal({
   const [amount, setAmount] = useState(0);
   const [asOfDate, setAsOfDate] = useState(() => localDateKey());
   const [note, setNote] = useState("");
+  const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (open) {
-      setAmount(0);
-      setAsOfDate(localDateKey());
+      setAmount(initialAmount);
+      setAsOfDate(initialDate || localDateKey());
       setNote("");
+      setReason("");
     }
+    // Reset only when the dialog opens.
   }, [open]);
 
-  const canSave = Number.isFinite(amount) && amount > 0 && Boolean(asOfDate);
+  const isCorrection = Boolean(reasonLabel);
+  const canSave =
+    Number.isFinite(amount) &&
+    (isCorrection ? amount >= 0 : amount > 0) &&
+    Boolean(asOfDate) &&
+    (!isCorrection || Boolean(reason.trim()));
 
   async function handleSave() {
     if (!canSave || saving) return;
     setSaving(true);
     try {
-      await onSave({ amount, asOfDate, note });
+      await onSave({ amount, asOfDate, note, reason });
     } catch {
       // The caller has already surfaced the error; keep the form open.
     } finally {
@@ -102,6 +117,14 @@ export function OpeningBalanceModal({
             dir="ltr"
           />
         </label>
+        {isCorrection && (
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-slate-600 uppercase tracking-wide">
+              {reasonLabel}
+            </span>
+            <Input value={reason} onChange={(event) => setReason(event.target.value)} />
+          </label>
+        )}
         <label className="flex flex-col gap-1.5">
           <span className="text-xs font-medium text-slate-600 uppercase tracking-wide">
             {noteLabel}

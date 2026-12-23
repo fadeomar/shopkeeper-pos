@@ -18,10 +18,10 @@ vi.mock('@/lib/services/permission-service', () => ({
 const { createFinalizedBill } = await import('@/lib/services/billing-service');
 const { customerRepo, supplierRepo } = await import('@/lib/db/repositories');
 const {
-  getCustomerLedger, getCustomerLedgerDetails, recordCustomerPayment, setCustomerOpeningBalance,
+  getCustomerLedger, getCustomerLedgerDetails, recordCustomerPayment, setCustomerOpeningBalance, correctCustomerOpeningBalance,
 } = await import('@/lib/services/customer-ledger-service');
 const {
-  getSupplierLedger, recordSupplierPayment, setSupplierOpeningBalance,
+  getSupplierLedger, recordSupplierPayment, setSupplierOpeningBalance, correctSupplierOpeningBalance,
 } = await import('@/lib/services/supplier-ledger-service');
 const { logAudit } = await import('@/lib/services/audit-service');
 
@@ -74,7 +74,7 @@ describe('opening balances (ONB-001)', () => {
     expect(await owed()).toBe(0);
   });
 
-  it('is set once: a second attempt is rejected and the first value is kept', async () => {
+  it('is set once: a second "set" is rejected and the first value is kept (a change goes through a correction)', async () => {
     const customer = await makeCustomer();
     await setCustomerOpeningBalance({ customerId: customer.id, amount: 300, asOfDate: '2026-01-01' });
     await expect(
@@ -138,5 +138,52 @@ describe('opening balances (ONB-001)', () => {
     const row = (await getCustomerLedger()).find((r) => r.key === customer.id)!;
     expect(row.openingBalance).toBe(0);
     expect(row.balanceDue).toBe(0);
+  });
+
+  it('customer correction: needs a reason, appends history, bumps the version, rebalances, queues one sync job', async () => {
+    const customer = await makeCustomer();
+    await expect(
+      correctCustomerOpeningBalance({ customerId: customer.id, amount: 100, asOfDate: '2026-01-01', reason: 'x' }),
+    ).rejects.toMatchObject({ code: 'OPENING_BALANCE_NOT_SET' });
+    await setCustomerOpeningBalance({ customerId: customer.id, amount: 300, asOfDate: '2026-01-01', note: 'Paper ledger' });
+    await recordCustomerPayment({ customerKey: customer.id, customerName: customer.name, amount: 100, paymentMethod: 'cash' });
+
+    await expect(
+      correctCustomerOpeningBalance({ customerId: customer.id, amount: 250, asOfDate: '2026-01-01', reason: '  ' }),
+    ).rejects.toMatchObject({ code: 'OPENING_BALANCE_REASON_REQUIRED' });
+    await expect(
+      correctCustomerOpeningBalance({ customerId: customer.id, amount: -1, asOfDate: '2026-01-01', reason: 'typo' }),
+    ).rejects.toMatchObject({ code: 'OPENING_BALANCE_INVALID' });
+
+    await db.syncQueue.clear();
+    const corrected = await correctCustomerOpeningBalance({ customerId: customer.id, amount: 250, asOfDate: '2026-01-05', reason: 'Wrong figure copied' });
+    expect(corrected).toMatchObject({ openingBalance: 250, openingBalanceDate: '2026-01-05', openingBalanceVersion: 2 });
+    expect(corrected.openingBalanceHistory).toEqual([
+      expect.objectContaining({ version: 1, amount: 300, asOfDate: '2026-01-01', note: 'Paper ledger' }),
+      expect.objectContaining({ version: 2, amount: 250, asOfDate: '2026-01-05', reason: 'Wrong figure copied' }),
+    ]);
+    expect((await getCustomerLedgerDetails(customer.id))?.balanceDue).toBe(150); // 250 - 100 payment
+    expect(await db.syncQueue.count()).toBe(1);
+    expect(logAudit).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'opening_balance', reason: 'Wrong figure copied' }));
+
+    // Corrected to zero: still "set", so it cannot be added again, and the balance is just payments.
+    await correctCustomerOpeningBalance({ customerId: customer.id, amount: 0, asOfDate: '2026-01-05', reason: 'Was settled in cash' });
+    const row = (await getCustomerLedger()).find((r) => r.key === customer.id)!;
+    expect(row).toMatchObject({ openingBalance: 0, openingBalanceIsSet: true, balanceDue: -100 });
+    await expect(
+      setCustomerOpeningBalance({ customerId: customer.id, amount: 5, asOfDate: '2026-01-05' }),
+    ).rejects.toMatchObject({ code: 'OPENING_BALANCE_ALREADY_SET' });
+    expect((await db.customers.get(customer.id))?.openingBalanceHistory).toHaveLength(3);
+  });
+
+  it('supplier correction mirrors the customer rules', async () => {
+    const supplier = await makeSupplier();
+    await setSupplierOpeningBalance({ supplierId: supplier.id, amount: 500, asOfDate: '2026-01-01' });
+    await expect(
+      correctSupplierOpeningBalance({ supplierId: supplier.id, amount: 400, asOfDate: '2026-01-01', reason: '' }),
+    ).rejects.toMatchObject({ code: 'OPENING_BALANCE_REASON_REQUIRED' });
+    const corrected = await correctSupplierOpeningBalance({ supplierId: supplier.id, amount: 400, asOfDate: '2026-01-01', reason: 'Invoice re-checked' });
+    expect(corrected.openingBalanceVersion).toBe(2);
+    expect((await getSupplierLedger()).find((r) => r.key === supplier.id)?.balanceOwed).toBe(400);
   });
 });

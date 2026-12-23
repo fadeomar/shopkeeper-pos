@@ -10,6 +10,7 @@ import {
   getCustomerLedgerDetails,
   recordCustomerPayment,
   setCustomerOpeningBalance,
+  correctCustomerOpeningBalance,
   type CustomerLedgerDetails,
   type CustomerLedgerRow,
 } from "@/lib/services/customer-ledger-service";
@@ -25,6 +26,7 @@ import { DataTable } from "@/components/ui/data-table";
 // import { EmptyState } from "@/components/ui/empty-state";
 import { Modal } from "@/components/ui/modal";
 import { OpeningBalanceModal } from "@/components/ledger/opening-balance-modal";
+import { OpeningBalanceSummary } from "@/components/ledger/opening-balance-summary";
 import { usePermissions } from "@/lib/hooks/use-permissions";
 import { formatCurrency, MONEY_EPSILON } from "@/lib/utils/money";
 import { formatDateTime, nowIso } from "@/lib/utils/date";
@@ -54,7 +56,7 @@ export function CustomerLedgerWorkspace() {
   const [newCustomerPhone, setNewCustomerPhone] = useState("");
   const [isSavingCustomer, setIsSavingCustomer] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
-  const [openingOpen, setOpeningOpen] = useState(false);
+  const [openingOpen, setOpeningOpen] = useState<"add" | "correct" | null>(null);
   const { canEditCost } = usePermissions();
   const [statementOpen, setStatementOpen] = useState(false);
   const [statementFrom, setStatementFrom] = useState("");
@@ -389,18 +391,30 @@ export function CustomerLedgerWorkspace() {
     amount: number;
     asOfDate: string;
     note: string;
+    reason: string;
   }) {
     if (!selected) return;
+    const correcting = openingOpen === "correct";
     try {
-      await setCustomerOpeningBalance({
-        customerId: selected.key,
-        amount: input.amount,
-        asOfDate: input.asOfDate,
-        note: input.note,
-      });
+      if (correcting) {
+        await correctCustomerOpeningBalance({
+          customerId: selected.key,
+          amount: input.amount,
+          asOfDate: input.asOfDate,
+          note: input.note,
+          reason: input.reason,
+        });
+      } else {
+        await setCustomerOpeningBalance({
+          customerId: selected.key,
+          amount: input.amount,
+          asOfDate: input.asOfDate,
+          note: input.note,
+        });
+      }
       setSelected(await getCustomerLedgerDetails(selected.key));
-      setOpeningOpen(false);
-      push(t("customers.openingBalanceSaved"));
+      setOpeningOpen(null);
+      push(t(correcting ? "customers.openingBalanceCorrected" : "customers.openingBalanceSaved"));
     } catch (error) {
       push(
         getServiceErrorMessage(error, t, t("customers.openingBalanceFailed")),
@@ -525,30 +539,17 @@ export function CustomerLedgerWorkspace() {
               />
             </div>
 
-            {selected.openingBalance > 0 ? (
-              <p className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-sm text-slate-700">
-                <span className="font-semibold tabular-nums">
-                  {t("customers.openingBalance")}:{" "}
-                  {formatCurrency(selected.openingBalance, currency)}
-                </span>
-                <span className="block text-xs text-slate-500">
-                  {t("customers.openingBalanceRecorded", {
-                    date: selected.openingBalanceDate ?? "",
-                  })}
-                </span>
-              </p>
-            ) : (
-              canEditCost && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setOpeningOpen(true)}
-                >
-                  {t("customers.openingBalanceAdd")}
-                </Button>
-              )
-            )}
+            <OpeningBalanceSummary
+              ns="customers"
+              isSet={selected.openingBalanceIsSet}
+              amount={selected.openingBalance}
+              asOfDate={selected.openingBalanceDate}
+              history={selected.openingBalanceHistory}
+              currency={currency}
+              canEdit={canEditCost}
+              onAdd={() => setOpeningOpen("add")}
+              onCorrect={() => setOpeningOpen("correct")}
+            />
 
             <div>
               <h3 className="text-sm font-semibold text-slate-900 mb-2">
@@ -841,19 +842,22 @@ export function CustomerLedgerWorkspace() {
       </Modal>
 
       <OpeningBalanceModal
-        open={openingOpen}
-        title={t("customers.openingBalanceAdd")}
+        open={openingOpen !== null}
+        title={t(openingOpen === "correct" ? "customers.openingBalanceCorrectTitle" : "customers.openingBalanceAdd")}
         description={
           selected
-            ? t("customers.openingBalanceDesc", { name: selected.name })
+            ? t(openingOpen === "correct" ? "customers.openingBalanceCorrectDesc" : "customers.openingBalanceDesc", { name: selected.name })
             : ""
         }
+        reasonLabel={openingOpen === "correct" ? t("customers.openingBalanceReason") : undefined}
+        initialAmount={openingOpen === "correct" ? selected?.openingBalance : 0}
+        initialDate={openingOpen === "correct" ? selected?.openingBalanceDate : undefined}
         amountLabel={t("customers.openingBalance")}
         asOfLabel={t("customers.openingBalanceAsOf")}
         noteLabel={t("customers.openingBalanceNote")}
-        saveLabel={t("customers.openingBalanceAdd")}
+        saveLabel={t(openingOpen === "correct" ? "customers.openingBalanceCorrect" : "customers.openingBalanceAdd")}
         currency={currency}
-        onClose={() => setOpeningOpen(false)}
+        onClose={() => setOpeningOpen(null)}
         onSave={saveOpeningBalance}
       />
 

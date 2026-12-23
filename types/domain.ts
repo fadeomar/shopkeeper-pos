@@ -1,3 +1,4 @@
+import type { OpeningBalanceEntry } from '@/lib/utils/opening-balance';
 export type EntityStatus = 'active' | 'inactive';
 
 /**
@@ -458,15 +459,21 @@ export interface Customer {
   /**
    * Opening balance carried over from before the shop started using the app
    * (money the customer already owed us / that we already owed the supplier).
-   * Set once through the ledger service, never edited in place, and optional so
+   * Set through the ledger service and changed only by an appended, reasoned
+   * correction (never edited in place), and optional so
    * existing records and older app versions are unaffected. Positive only.
    */
   openingBalance?: number;
   // Date the opening balance is "as of" (YYYY-MM-DD, local day).
   openingBalanceDate?: string;
   openingBalanceNote?: string;
-  // When it was recorded in the app (ISO), for the audit trail.
+  // When the latest entry was recorded in the app (ISO), for the audit trail.
   openingBalanceRecordedAt?: string;
+  // Bumped on every entry; the higher version wins when copies disagree
+  // (stale-device protection). See lib/utils/opening-balance.ts.
+  openingBalanceVersion?: number;
+  // Immutable trail of every entry and correction, oldest first.
+  openingBalanceHistory?: OpeningBalanceEntry[];
   createdAt: string;
   updatedAt: string;
   syncStatus?: SyncStatus;
@@ -488,15 +495,21 @@ export interface Supplier {
   /**
    * Opening balance carried over from before the shop started using the app
    * (money the customer already owed us / that we already owed the supplier).
-   * Set once through the ledger service, never edited in place, and optional so
+   * Set through the ledger service and changed only by an appended, reasoned
+   * correction (never edited in place), and optional so
    * existing records and older app versions are unaffected. Positive only.
    */
   openingBalance?: number;
   // Date the opening balance is "as of" (YYYY-MM-DD, local day).
   openingBalanceDate?: string;
   openingBalanceNote?: string;
-  // When it was recorded in the app (ISO), for the audit trail.
+  // When the latest entry was recorded in the app (ISO), for the audit trail.
   openingBalanceRecordedAt?: string;
+  // Bumped on every entry; the higher version wins when copies disagree
+  // (stale-device protection). See lib/utils/opening-balance.ts.
+  openingBalanceVersion?: number;
+  // Immutable trail of every entry and correction, oldest first.
+  openingBalanceHistory?: OpeningBalanceEntry[];
   createdAt: string;
   updatedAt: string;
   syncStatus?: SyncStatus;

@@ -4,6 +4,7 @@ import { db } from '@/lib/db/schema';
 import { nowIso } from '@/lib/utils/date';
 import { detectProductCloudConflict, detectSettingsCloudConflict } from '@/lib/firebase/cloud-merge-service';
 import { mergedSequences } from '@/lib/services/settings-sync-fields';
+import { mergeOpeningBalance, openingBalanceDiffers, OPENING_BALANCE_KEYS, type OpeningBalanceFields } from '@/lib/utils/opening-balance';
 import type { AuditEvent, Bill, BillItem, BillItemCostAllocation, CashMovement, Customer, Expense, InventoryLot, Product, ProductUnit, Purchase, PurchaseItem, Settings, Shift, StockMovement, CustomerPayment, Supplier, SupplierPayment, SyncQueueItem } from '@/types/domain';
 
 const BATCH_SIZE = 400; // Firestore max is 500; stay under
@@ -82,6 +83,43 @@ async function commitInBatches(
     writes.slice(i, i + BATCH_SIZE).forEach(({ ref, data }) => batch.set(ref, stripUndefined(data)));
     await batch.commit();
   }
+}
+
+/**
+ * Stale-device guard for opening balances. Customers and suppliers are pushed
+ * as whole records, so a device that has not synced for a while could write an
+ * old copy over a newer opening balance or correction. Before pushing, read
+ * the cloud copy and keep whichever opening-balance group has the higher
+ * version (see lib/utils/opening-balance.ts). If the cloud is ahead, the local
+ * row is brought up to date too, so the two never diverge. If the cloud cannot
+ * be read we push the local copy unchanged, exactly as before.
+ */
+async function reconcileOpeningBalances<T extends { id: string } & OpeningBalanceFields>(
+  uid: string,
+  collectionName: 'customers' | 'suppliers',
+  records: T[],
+): Promise<T[]> {
+  const out: T[] = [];
+  for (const record of records) {
+    let merged = record;
+    try {
+      const snap = await getDoc(doc(firestore, `users/${uid}/${collectionName}/${record.id}`));
+      if (snap.exists()) {
+        merged = mergeOpeningBalance(record, snap.data() as OpeningBalanceFields, true);
+        if (openingBalanceDiffers(merged, record)) {
+          const patch: OpeningBalanceFields = {};
+          for (const key of OPENING_BALANCE_KEYS) (patch as Record<string, unknown>)[key] = merged[key];
+          const apply = (row: object) => void Object.assign(row, patch);
+          if (collectionName === 'customers') await db.customers.where('id').equals(record.id).modify(apply);
+          else await db.suppliers.where('id').equals(record.id).modify(apply);
+        }
+      }
+    } catch {
+      /* offline or unreadable: push the local copy as before */
+    }
+    out.push(merged);
+  }
+  return out;
 }
 
 async function mergeSettingsSequenceFromCloud(uid: string, settings: Settings): Promise<Settings> {
@@ -332,7 +370,8 @@ export async function syncCustomersToCloud(
 ): Promise<string | null> {
   if (customers.length === 0) return null;
   const syncedAt = nowIso();
-  const writes = customers.map((customer) => ({
+  const safeCustomers = await reconcileOpeningBalances(uid, 'customers', customers);
+  const writes = safeCustomers.map((customer) => ({
     ref: doc(firestore, `users/${uid}/customers/${customer.id}`),
     data: asSyncedRecord(customer, syncedAt),
   }));
@@ -360,7 +399,8 @@ export async function syncSuppliersToCloud(
 ): Promise<string | null> {
   if (suppliers.length === 0) return null;
   const syncedAt = nowIso();
-  const writes = suppliers.map((supplier) => ({
+  const safeSuppliers = await reconcileOpeningBalances(uid, 'suppliers', suppliers);
+  const writes = safeSuppliers.map((supplier) => ({
     ref: doc(firestore, `users/${uid}/suppliers/${supplier.id}`),
     data: asSyncedRecord(supplier, syncedAt),
   }));
@@ -521,6 +561,8 @@ export async function syncAllToCloud(uid: string): Promise<SyncMeta | null> {
     }
 
     const syncedAt = nowIso();
+    const safeCustomers = await reconcileOpeningBalances(uid, 'customers', customers);
+    const safeSuppliers = await reconcileOpeningBalances(uid, 'suppliers', suppliers);
     const writes = [
       ...bills.map((b) => ({
         ref: doc(firestore, `users/${uid}/bills/${b.id}`),
@@ -546,7 +588,7 @@ export async function syncAllToCloud(uid: string): Promise<SyncMeta | null> {
         ref: doc(firestore, `users/${uid}/customerPayments/${payment.id}`),
         data: asSyncedRecord(payment, syncedAt),
       })),
-      ...customers.map((customer) => ({
+      ...safeCustomers.map((customer) => ({
         ref: doc(firestore, `users/${uid}/customers/${customer.id}`),
         data: asSyncedRecord(customer, syncedAt),
       })),
@@ -554,7 +596,7 @@ export async function syncAllToCloud(uid: string): Promise<SyncMeta | null> {
         ref: doc(firestore, `users/${uid}/shifts/${shift.id}`),
         data: asSyncedRecord(shift, syncedAt),
       })),
-      ...suppliers.map((supplier) => ({
+      ...safeSuppliers.map((supplier) => ({
         ref: doc(firestore, `users/${uid}/suppliers/${supplier.id}`),
         data: asSyncedRecord(supplier, syncedAt),
       })),

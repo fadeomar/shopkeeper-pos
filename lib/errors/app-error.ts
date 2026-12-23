@@ -87,6 +87,8 @@ export const AppErrorCode = {
   // Opening balances are recorded once per customer/supplier and never edited.
   OPENING_BALANCE_ALREADY_SET: 'OPENING_BALANCE_ALREADY_SET',
   OPENING_BALANCE_INVALID: 'OPENING_BALANCE_INVALID',
+  OPENING_BALANCE_NOT_SET: 'OPENING_BALANCE_NOT_SET',
+  OPENING_BALANCE_REASON_REQUIRED: 'OPENING_BALANCE_REASON_REQUIRED',
   // Shared by bills + purchases — a disabled payment method was submitted.
   PAYMENT_METHOD_DISABLED: 'PAYMENT_METHOD_DISABLED',
   // The current user's role lacks the permission for this action.
