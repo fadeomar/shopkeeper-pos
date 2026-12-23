@@ -58,7 +58,7 @@ screen was open.
 No human or automated review had been left on PR #36, so a high-effort review of the branch diff against `main` was run: six findings. All six are now resolved: a cash reversal could credit a drawer that was never debited (fixed); the full sync did one cloud read per customer (fixed); concurrent first opening balances lost one silently (fixed, both kept and flagged); the statement showed only the latest opening entry (fixed, every entry listed); the Z report had its own totals (fixed, one shared computation); the 500-row cap on expenses (removed).
 
 ## Not done / genuine blockers
-- **BLOCKER, Firestore emulator and rules tests:** Java is not installed on this machine, so `npm run test:rules` cannot run (`firestore.rules` was not changed, and the new fields live in collections the existing wildcard rule already covers). Running them needs a JDK download, which needs your approval.
+(The Firestore emulator blocker is cleared: a JDK was installed with approval and the rules tests now run.)
 - **BLOCKER, FIN-001 root cause for the Gaza shop:** not reproducible here. The scenario replays correctly in Asia/Gaza, and the one real defect found (date-only expense dates read as UTC, which hid expenses west of UTC) is fixed. What remains needs facts from the shop's device: its time zone, whether the 21 Dec expenses show "synced", and which screen was open. The reports now print the time zone and unsynced counts to make that quick to read off.
 - **Not possible from here, manual QA on real devices.** Scenarios A-H and the T61-T70 UI scenarios were exercised through automated browser tests only (customer and supplier opening balances, expense reversal, POS, Arabic RTL screens at desktop width with screenshots reviewed). Not done on a physical phone or tablet.
 - **Voids** are still placed in the period of the sale (a void is treated as a same-day correction, and a voided bill is excluded). Only returns and refunds are placed by payment date.
@@ -80,7 +80,7 @@ No human or automated review had been left on PR #36, so a high-effort review of
 | `npm run build` | passed |
 | `npm run test:e2e` desktop-chrome | 22 passed, 0 failed, 3 skipped, 1 flaky (the logged-out login page timed out once under load and passed on retry) |
 | `npm run test:e2e` mobile-chrome | 12 passed, 0 failed, 14 skipped (desktop-only tests) |
-| `npm run test:rules` | NOT RUN: Java is not installed. `firestore.rules` was not changed. |
+| `npm run test:rules` | passed with the Firestore emulator (JDK 21 installed with approval): 27 tests, 15 existing plus 12 new for opening balances, signed expense reversals and return events (owner allowed; another signed-in user and an unauthenticated client denied). `firestore.rules` is unchanged. |
 
 ## Deployment and rollback
 No schema version change, no migration, no Firestore rules change. Rollback is a revert of the branch. Old app
