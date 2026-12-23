@@ -8,6 +8,8 @@ import { logAudit } from '@/lib/services/audit-service';
 import { normalizeSupplierKey } from '@/lib/utils/supplier-key';
 import { netSplitField, normalizeBillSplit } from '@/lib/utils/bill-split';
 import type { Purchase, Supplier, SupplierPayment } from '@/types/domain';
+import { assertPermission } from '@/lib/services/permission-service';
+import { roundMoney } from '@/lib/utils/money';
 import { assertSubscriptionCanWrite } from '@/lib/services/subscription-service';
 
 /**
@@ -31,7 +33,9 @@ export interface SupplierLedgerRow {
   creditPurchases: number;    // net unpaid portion at sale time (sum of creditAmount net of returns)
   paidOnPurchases: number;    // up-front cash+card paid at purchase (net of returns)
   payments: number;           // debt-settlement payments after purchase
-  balanceOwed: number;        // = creditPurchases − payments
+  openingBalance: number;     // debt carried over from before the app (0 when none)
+  openingBalanceDate?: string;
+  balanceOwed: number;        // = creditPurchases + openingBalance − payments
   purchaseCount: number;
   lastActivityAt: string;
 }
@@ -70,6 +74,7 @@ function createEmptyRow(key: string, name = 'Unknown supplier', phone?: string):
     creditPurchases: 0,
     paidOnPurchases: 0,
     payments: 0,
+    openingBalance: 0,
     balanceOwed: 0,
     purchaseCount: 0,
     lastActivityAt: '',
@@ -117,7 +122,11 @@ function buildSupplierLedger(
   const rows = new Map<string, SupplierLedgerRow>();
 
   for (const supplier of suppliers) {
-    rows.set(supplier.id, createEmptyRow(supplier.id, supplier.name, supplier.phone));
+    rows.set(supplier.id, {
+      ...createEmptyRow(supplier.id, supplier.name, supplier.phone),
+      openingBalance: supplier.openingBalance ?? 0,
+      openingBalanceDate: supplier.openingBalanceDate,
+    });
   }
 
   for (const purchase of purchases) {
@@ -147,7 +156,7 @@ function buildSupplierLedger(
   return Array.from(rows.values())
     .map((row) => ({
       ...row,
-      balanceOwed: row.creditPurchases - row.payments,
+      balanceOwed: row.creditPurchases + row.openingBalance - row.payments,
     }))
     .sort(
       (a, b) =>
@@ -271,4 +280,67 @@ export async function recordSupplierPayment(input: {
   });
 
   return payment;
+}
+
+/**
+ * Record what we already owed a supplier before the shop started using the
+ * app. Set once, never edited in place. It raises the amount owed only: it is
+ * not a purchase, adds no stock or cost, and moves no cash.
+ */
+export async function setSupplierOpeningBalance(input: {
+  supplierId: string;
+  amount: number;
+  asOfDate: string; // YYYY-MM-DD
+  note?: string;
+}): Promise<Supplier> {
+  await assertSubscriptionCanWrite();
+  await assertPermission('canEditCost');
+  const amount = roundMoney(Number(input.amount));
+  if (!input.supplierId) throw new AppError(AppErrorCode.SUPPLIER_REQUIRED);
+  if (
+    !Number.isFinite(amount) ||
+    amount <= 0 ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(input.asOfDate)
+  ) {
+    throw new AppError(AppErrorCode.OPENING_BALANCE_INVALID);
+  }
+
+  const now = nowIso();
+  const updated = await db.transaction('rw', [db.suppliers, db.syncQueue], async () => {
+    const existing = await db.suppliers.get(input.supplierId);
+    if (!existing) throw new AppError(AppErrorCode.SUPPLIER_REQUIRED);
+    if (existing.openingBalance !== undefined) {
+      throw new AppError(AppErrorCode.OPENING_BALANCE_ALREADY_SET);
+    }
+    const next: Supplier = {
+      ...existing,
+      openingBalance: amount,
+      openingBalanceDate: input.asOfDate,
+      openingBalanceNote: input.note?.trim() || undefined,
+      openingBalanceRecordedAt: now,
+      updatedAt: now,
+      syncStatus: 'pending',
+      lastSyncError: undefined,
+    };
+    await db.suppliers.put(next);
+    await db.syncQueue.put(
+      buildSyncQueueItem({ entity: 'supplier', entityId: next.id, operation: 'upsert' }),
+    );
+    return next;
+  });
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('shopkeeper:sync-requested'));
+  }
+
+  void logAudit({
+    category: 'supplier',
+    action: 'opening_balance',
+    entityId: updated.id,
+    entityLabel: updated.name,
+    summary: `${amount} as of ${input.asOfDate}`,
+    reason: updated.openingBalanceNote,
+  });
+
+  return updated;
 }

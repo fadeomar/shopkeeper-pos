@@ -455,6 +455,18 @@ export interface Customer {
   // spaces, dashes, and country-code variations.
   normalizedPhone?: string;
   notes?: string;
+  /**
+   * Opening balance carried over from before the shop started using the app
+   * (money the customer already owed us / that we already owed the supplier).
+   * Set once through the ledger service, never edited in place, and optional so
+   * existing records and older app versions are unaffected. Positive only.
+   */
+  openingBalance?: number;
+  // Date the opening balance is "as of" (YYYY-MM-DD, local day).
+  openingBalanceDate?: string;
+  openingBalanceNote?: string;
+  // When it was recorded in the app (ISO), for the audit trail.
+  openingBalanceRecordedAt?: string;
   createdAt: string;
   updatedAt: string;
   syncStatus?: SyncStatus;
@@ -473,6 +485,18 @@ export interface Supplier {
   phone?: string;
   normalizedPhone?: string;
   notes?: string;
+  /**
+   * Opening balance carried over from before the shop started using the app
+   * (money the customer already owed us / that we already owed the supplier).
+   * Set once through the ledger service, never edited in place, and optional so
+   * existing records and older app versions are unaffected. Positive only.
+   */
+  openingBalance?: number;
+  // Date the opening balance is "as of" (YYYY-MM-DD, local day).
+  openingBalanceDate?: string;
+  openingBalanceNote?: string;
+  // When it was recorded in the app (ISO), for the audit trail.
+  openingBalanceRecordedAt?: string;
   createdAt: string;
   updatedAt: string;
   syncStatus?: SyncStatus;
@@ -779,7 +803,8 @@ export type AuditAction =
   | 'reactivate'
   | 'reset_link'
   | 'resolve_conflict'
-  | 'price_change';
+  | 'price_change'
+  | 'opening_balance';
 
 /**
  * Manual cash drawer event — anything that moves cash in or out of the

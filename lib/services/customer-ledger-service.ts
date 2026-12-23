@@ -8,6 +8,8 @@ import { logAudit } from "@/lib/services/audit-service";
 import { normalizeCustomerKey as sharedNormalizeCustomerKey } from "@/lib/utils/customer-key";
 import { netSplitField, normalizeBillSplit } from "@/lib/utils/bill-split";
 import type { Bill, Customer, CustomerPayment } from "@/types/domain";
+import { assertPermission } from '@/lib/services/permission-service';
+import { roundMoney } from '@/lib/utils/money';
 import { assertSubscriptionCanWrite } from '@/lib/services/subscription-service';
 
 export interface CustomerLedgerRow {
@@ -17,6 +19,9 @@ export interface CustomerLedgerRow {
   creditSales: number;
   paidOnBills: number;
   payments: number;
+  // Debt carried over from before the shop used the app (0 when none).
+  openingBalance: number;
+  openingBalanceDate?: string;
   balanceDue: number;
   billCount: number;
   lastActivityAt: string;
@@ -133,6 +138,7 @@ function createEmptyRow(
     creditSales: 0,
     paidOnBills: 0,
     payments: 0,
+    openingBalance: 0,
     balanceDue: 0,
     billCount: 0,
     lastActivityAt: "",
@@ -156,6 +162,8 @@ function buildCustomerLedger(
       creditSales: 0,
       paidOnBills: 0,
       payments: 0,
+      openingBalance: customer.openingBalance ?? 0,
+      openingBalanceDate: customer.openingBalanceDate,
       balanceDue: 0,
       billCount: 0,
       lastActivityAt: customer.updatedAt || customer.createdAt || "",
@@ -193,7 +201,8 @@ function buildCustomerLedger(
   return Array.from(rows.values())
     .map((row) => ({
       ...row,
-      balanceDue: row.creditSales - row.paidOnBills - row.payments,
+      balanceDue:
+        row.creditSales + row.openingBalance - row.paidOnBills - row.payments,
     }))
     .sort(
       (a, b) =>
@@ -317,4 +326,77 @@ export async function recordCustomerPayment(input: {
   });
 
   return payment;
+}
+
+/**
+ * Record the debt a customer already owed before the shop started using the
+ * app. It is set once and never edited (a mistake needs a documented
+ * adjustment, which is not built yet), so the ledger stays an audit trail.
+ * It raises the customer's balance only. It is not a sale: it adds nothing to
+ * sales, profit, cash or stock, and is not counted in the daily reports.
+ */
+export async function setCustomerOpeningBalance(input: {
+  customerId: string;
+  amount: number;
+  asOfDate: string; // YYYY-MM-DD
+  note?: string;
+}): Promise<Customer> {
+  await assertSubscriptionCanWrite();
+  await assertPermission("canEditCost");
+  const amount = roundMoney(Number(input.amount));
+  if (!input.customerId) throw new AppError(AppErrorCode.CUSTOMER_REQUIRED);
+  if (
+    !Number.isFinite(amount) ||
+    amount <= 0 ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(input.asOfDate)
+  ) {
+    throw new AppError(AppErrorCode.OPENING_BALANCE_INVALID);
+  }
+
+  const now = nowIso();
+  const updated = await db.transaction(
+    "rw",
+    [db.customers, db.syncQueue],
+    async () => {
+      const existing = await db.customers.get(input.customerId);
+      if (!existing) throw new AppError(AppErrorCode.CUSTOMER_REQUIRED);
+      if (existing.openingBalance !== undefined) {
+        throw new AppError(AppErrorCode.OPENING_BALANCE_ALREADY_SET);
+      }
+      const next: Customer = {
+        ...existing,
+        openingBalance: amount,
+        openingBalanceDate: input.asOfDate,
+        openingBalanceNote: input.note?.trim() || undefined,
+        openingBalanceRecordedAt: now,
+        updatedAt: now,
+        syncStatus: "pending",
+        lastSyncError: undefined,
+      };
+      await db.customers.put(next);
+      await db.syncQueue.put(
+        buildSyncQueueItem({
+          entity: "customer",
+          entityId: next.id,
+          operation: "upsert",
+        }),
+      );
+      return next;
+    },
+  );
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("shopkeeper:sync-requested"));
+  }
+
+  void logAudit({
+    category: "customer",
+    action: "opening_balance",
+    entityId: updated.id,
+    entityLabel: updated.name,
+    summary: `${amount} as of ${input.asOfDate}`,
+    reason: updated.openingBalanceNote,
+  });
+
+  return updated;
 }

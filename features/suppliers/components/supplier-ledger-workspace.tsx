@@ -7,6 +7,7 @@ import {
   getSupplierLedger,
   getSupplierLedgerDetails,
   recordSupplierPayment,
+  setSupplierOpeningBalance,
   type SupplierLedgerDetails,
   type SupplierLedgerRow,
 } from "@/lib/services/supplier-ledger-service";
@@ -21,6 +22,8 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { DataTable } from "@/components/ui/data-table";
 // import { EmptyState } from '@/components/ui/empty-state';
 import { Modal } from "@/components/ui/modal";
+import { OpeningBalanceModal } from "@/components/ledger/opening-balance-modal";
+import { usePermissions } from "@/lib/hooks/use-permissions";
 import { formatCurrency, MONEY_EPSILON } from "@/lib/utils/money";
 import { formatDateTime, nowIso } from "@/lib/utils/date";
 import { downloadCSV } from "@/lib/utils/export-csv";
@@ -45,6 +48,8 @@ export function SupplierLedgerWorkspace() {
   const [newSupplierPhone, setNewSupplierPhone] = useState("");
   const [isSavingSupplier, setIsSavingSupplier] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [openingOpen, setOpeningOpen] = useState(false);
+  const { canEditCost } = usePermissions();
   const [statementOpen, setStatementOpen] = useState(false);
   const [statementFrom, setStatementFrom] = useState("");
   const [statementTo, setStatementTo] = useState("");
@@ -81,6 +86,20 @@ export function SupplierLedgerWorkspace() {
   const statementRows = useMemo<SupplierStatementRow[]>(() => {
     if (!selected) return [];
     const allRows = [
+      // Debt carried over from before the app, shown as a dated debit.
+      ...(selected.openingBalance > 0 && selected.openingBalanceDate
+        ? [
+            {
+              id: "opening-balance",
+              date: `${selected.openingBalanceDate}T00:00:00.000`,
+              type: t("suppliers.statementOpeningBalance"),
+              reference: "-",
+              debit: selected.openingBalance,
+              credit: 0,
+              note: undefined as string | undefined,
+            },
+          ]
+        : []),
       ...selected.purchases.map((purchase) => {
         const withSplit = normalizeBillSplit(purchase);
         const debit = Math.max(0, purchase.totalAmount - (purchase.returnedAmount ?? 0));
@@ -126,6 +145,15 @@ export function SupplierLedgerWorkspace() {
     if (!selected) return { opening: 0, debit: 0, credit: 0, ending: 0 };
     const fromIso = statementFrom ? `${statementFrom}T00:00:00.000` : "";
     const allRows = [
+      ...(selected.openingBalance > 0 && selected.openingBalanceDate
+        ? [
+            {
+              date: `${selected.openingBalanceDate}T00:00:00.000`,
+              debit: selected.openingBalance,
+              credit: 0,
+            },
+          ]
+        : []),
       ...selected.purchases.map((purchase) => {
         const withSplit = normalizeBillSplit(purchase);
         return {
@@ -352,6 +380,31 @@ export function SupplierLedgerWorkspace() {
     },
   ];
 
+  async function saveOpeningBalance(input: {
+    amount: number;
+    asOfDate: string;
+    note: string;
+  }) {
+    if (!selected) return;
+    try {
+      await setSupplierOpeningBalance({
+        supplierId: selected.key,
+        amount: input.amount,
+        asOfDate: input.asOfDate,
+        note: input.note,
+      });
+      setSelected(await getSupplierLedgerDetails(selected.key));
+      setOpeningOpen(false);
+      push(t("suppliers.openingBalanceSaved"));
+    } catch (error) {
+      push(
+        getServiceErrorMessage(error, t, t("suppliers.openingBalanceFailed")),
+        "error",
+      );
+      throw error;
+    }
+  }
+
   return (
     <PageShell size="wide">
       <PageHeader
@@ -466,6 +519,31 @@ export function SupplierLedgerWorkspace() {
                 value={formatCurrency(selected.balanceOwed, currency)}
               />
             </div>
+
+            {selected.openingBalance > 0 ? (
+              <p className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+                <span className="font-semibold tabular-nums">
+                  {t("suppliers.openingBalance")}:{" "}
+                  {formatCurrency(selected.openingBalance, currency)}
+                </span>
+                <span className="block text-xs text-slate-500">
+                  {t("suppliers.openingBalanceRecorded", {
+                    date: selected.openingBalanceDate ?? "",
+                  })}
+                </span>
+              </p>
+            ) : (
+              canEditCost && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setOpeningOpen(true)}
+                >
+                  {t("suppliers.openingBalanceAdd")}
+                </Button>
+              )
+            )}
 
             <div>
               <h3 className="text-sm font-semibold text-slate-900 mb-2">
@@ -741,6 +819,23 @@ export function SupplierLedgerWorkspace() {
           </p>
         </div>
       </Modal>
+
+      <OpeningBalanceModal
+        open={openingOpen}
+        title={t("suppliers.openingBalanceAdd")}
+        description={
+          selected
+            ? t("suppliers.openingBalanceDesc", { name: selected.name })
+            : ""
+        }
+        amountLabel={t("suppliers.openingBalance")}
+        asOfLabel={t("suppliers.openingBalanceAsOf")}
+        noteLabel={t("suppliers.openingBalanceNote")}
+        saveLabel={t("suppliers.openingBalanceAdd")}
+        currency={currency}
+        onClose={() => setOpeningOpen(false)}
+        onSave={saveOpeningBalance}
+      />
 
       <Modal
         open={paymentOpen}

@@ -44,10 +44,17 @@ screen was open.
 | Beneficiaries (EXP-002) | Totals and per-beneficiary totals over the whole filtered set, click a name to filter, never auto-merged. Staff-meals category added (EXP-003). |
 | Sync safety (T57/58) | Repeated pulls do not duplicate expenses and keep the original reporting date. |
 
-## Not done
-- **ONB-001 opening balances:** opening cash (shift) and opening stock (opening lot, not a purchase or expense) already
-  work. Opening supplier debt and opening customer receivables are NOT supported without creating fictitious purchases or
-  sales. Doing it safely needs an opening-balance field on suppliers and customers feeding the ledgers, an audited edit UI
+- **ONB-001 opening balances (customer debt and supplier payable): implemented, smallest version.** Optional
+  `openingBalance`, `openingBalanceDate`, `openingBalanceNote` and `openingBalanceRecordedAt` fields on Customer and
+  Supplier (no Dexie version bump, no migration; absent means none, so old records and old app versions are unaffected,
+  and the generic Firestore rules already cover the fields). Set once through `setCustomerOpeningBalance` /
+  `setSupplierOpeningBalance` (needs `canEditCost`, audited as `opening_balance`, one sync job each). It raises
+  balance due / owed only and is not a sale or purchase, so it never touches sales, profit, cash, stock or the daily
+  reports. It appears as a dated debit in the statements. **Deferred:** correcting a wrong opening balance (needs a
+  documented adjustment event; today a second attempt is rejected), opening balances in the Z-report and period
+  receivable/payable lines (those stay period-based by design), and a stale second device could overwrite the field
+  until it syncs (whole-record merge, same as other customer edits). Tests: `opening-balance.integration.test.ts` (6)
+  and an E2E for the customer flow. The supplier screen shares the same modal and has not been exercised in a browser.
   and tests. Left unresolved on purpose.
 - **EXP-003 correction workflow:** expenses have no edit or reversal operation; a wrong expense cannot be corrected except
   by adding another. Not audited or built (needs a reversal event design).

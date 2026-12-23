@@ -81,6 +81,9 @@ export const AppErrorCode = {
   CUSTOMER_REQUIRED: 'CUSTOMER_REQUIRED',
   SUPPLIER_REQUIRED: 'SUPPLIER_REQUIRED',
   PAYMENT_AMOUNT_INVALID: 'PAYMENT_AMOUNT_INVALID',
+  // Opening balances are recorded once per customer/supplier and never edited.
+  OPENING_BALANCE_ALREADY_SET: 'OPENING_BALANCE_ALREADY_SET',
+  OPENING_BALANCE_INVALID: 'OPENING_BALANCE_INVALID',
   // Shared by bills + purchases — a disabled payment method was submitted.
   PAYMENT_METHOD_DISABLED: 'PAYMENT_METHOD_DISABLED',
   // The current user's role lacks the permission for this action.

@@ -9,6 +9,10 @@ vi.mock('@/lib/services/subscription-service', () => ({
   assertSubscriptionCanWrite: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('@/lib/services/permission-service', () => ({
+  assertPermission: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock('@/lib/services/audit-service', () => ({
   logAudit: vi.fn().mockResolvedValue(undefined),
 }));

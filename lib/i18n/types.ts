@@ -289,6 +289,7 @@ export interface TranslationDict {
     actResetLink: string;
     actResolveConflict: string;
     actPriceChange: string;
+    actOpeningBalance: string;
   };
   sidebar: { title: string; subtitle: string };
   pwa: {
@@ -602,6 +603,14 @@ export interface TranslationDict {
     customerDetails: string;
     customerDetailsDesc: string;
     recordPayment: string;
+    openingBalanceAdd: string;
+    openingBalanceDesc: string;
+    openingBalanceAsOf: string;
+    openingBalanceNote: string;
+    openingBalanceSaved: string;
+    openingBalanceFailed: string;
+    openingBalanceRecorded: string;
+    statementOpeningBalance: string;
     recordPaymentDesc: string;
     savePayment: string;
     savePaymentCredit: string;
@@ -1477,6 +1486,14 @@ export interface TranslationDict {
     noPayments: string;
     creditBalanceNote: string;
     recordPayment: string;
+    openingBalanceAdd: string;
+    openingBalanceDesc: string;
+    openingBalanceAsOf: string;
+    openingBalanceNote: string;
+    openingBalanceSaved: string;
+    openingBalanceFailed: string;
+    openingBalanceRecorded: string;
+    statementOpeningBalance: string;
     recordPaymentDesc: string;
     paymentAmount: string;
     paymentMethod: string;
@@ -1814,6 +1831,8 @@ export interface TranslationDict {
     CUSTOMER_REQUIRED: string;
     SUPPLIER_REQUIRED: string;
     PAYMENT_AMOUNT_INVALID: string;
+    OPENING_BALANCE_ALREADY_SET: string;
+    OPENING_BALANCE_INVALID: string;
     // Import
     IMPORT_DUPLICATES: string;
   };
