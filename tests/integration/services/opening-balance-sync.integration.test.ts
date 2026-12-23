@@ -117,4 +117,17 @@ describe('opening balance stale-device protection', () => {
     expect(await db.customers.get('c1')).toMatchObject({ openingBalance: 250, openingBalanceVersion: 2, syncStatus: 'synced' });
     expect(await db.syncQueue.get(getSyncQueueId('customer', 'c1'))).toBeUndefined();
   });
+
+  it('push: several records are reconciled with ONE collection read, not one read each', async () => {
+    const a: Customer = { id: 'a', name: 'A', createdAt: T0, updatedAt: T0 };
+    const b: Customer = { id: 'b', name: 'B', createdAt: T0, updatedAt: T0 };
+    await db.customers.bulkPut([a, b]);
+    getDocsMock.mockResolvedValue({ docs: [{ id: 'b', data: () => ({ ...v2, id: 'b' }) }] });
+    getDocMock.mockRejectedValue(new Error('should not be called'));
+    await syncCustomersToCloud('u1', [a, b]);
+    expect(getDocsMock).toHaveBeenCalledTimes(1);
+    expect(getDocMock).not.toHaveBeenCalled();
+    expect(writes.find((w) => w.path.endsWith('/b'))?.data).toMatchObject({ openingBalance: 250, openingBalanceVersion: 2 });
+    expect(writes.find((w) => w.path.endsWith('/a'))?.data).not.toHaveProperty('openingBalance');
+  });
 });

@@ -43,39 +43,42 @@ screen was open.
 | Product analytics (INV-001) | Product lookup on the inventory page: current stock (live) separate from period sold, returned, net, purchased, net sales, COGS, profit. Voids excluded. |
 | Beneficiaries (EXP-002) | Totals and per-beneficiary totals over the whole filtered set, click a name to filter, never auto-merged. Staff-meals category added (EXP-003). |
 | Sync safety (T57/58) | Repeated pulls do not duplicate expenses and keep the original reporting date. |
+| Expense reversal (EXP-003) | Append-only reversal row (`reversalOf`), required reason, `canVoid` permission, deterministic id (`<id>_rev`, so a double click or second device cannot add a second one). The original is never changed. The reversal copies the original's amount, method, beneficiary and report day, so every total (reports, daily breakdown, beneficiary totals, drawer maths, reconciliation, counts) nets the pair to zero once, in the same period. Cash goes back to the drawer it came out of: the same shift if still open, no shift if the original never touched a drawer, otherwise the current open shift. To change an amount, reverse and re-enter. |
+| Payment labels (FIN-003) | Receipts, bills list (new Bank filter and Bank total), bill detail and purchase detail show "Bank" for a bank-transfer record. A legacy card record is never shown as bank. |
+| Opening balances (ONB-001) | Customer debt and supplier payable. Optional fields on Customer/Supplier, no Dexie bump, no migration, generic Firestore rules already cover them. First entry through `setCustomerOpeningBalance` / `setSupplierOpeningBalance`; any later change is a reasoned correction (`correct...OpeningBalance`) appended to an immutable history with a version number. Needs `canEditCost`, audited as `opening_balance`, one sync job each. Raises or lowers the balance only: never a sale or purchase, so no effect on sales, profit, cash, stock or daily reports. Shown as a dated debit in statements. |
+| Stale-device guard | Opening-balance group is merged by version (higher wins). On push the cloud copy is read first (one collection read when several records are pushed) and the local row is brought up to date if the cloud is ahead; on pull an older cloud copy never rolls back a newer local entry (the local one is re-queued). If the cloud cannot be read, the local copy is pushed as before. |
 
-- **ONB-001 opening balances (customer debt and supplier payable): implemented, smallest version.** Optional
-  `openingBalance`, `openingBalanceDate`, `openingBalanceNote` and `openingBalanceRecordedAt` fields on Customer and
-  Supplier (no Dexie version bump, no migration; absent means none, so old records and old app versions are unaffected,
-  and the generic Firestore rules already cover the fields). Set once through `setCustomerOpeningBalance` /
-  `setSupplierOpeningBalance` (needs `canEditCost`, audited as `opening_balance`, one sync job each). It raises
-  balance due / owed only and is not a sale or purchase, so it never touches sales, profit, cash, stock or the daily
-  reports. It appears as a dated debit in the statements. **Deferred:** correcting a wrong opening balance (needs a
-  documented adjustment event; today a second attempt is rejected), opening balances in the Z-report and period
-  receivable/payable lines (those stay period-based by design), and a stale second device could overwrite the field
-  until it syncs (whole-record merge, same as other customer edits). Tests: `opening-balance.integration.test.ts` (6)
-  and an E2E for the customer flow. The supplier screen shares the same modal and has not been exercised in a browser.
-  and tests. Left unresolved on purpose.
-- **EXP-003 correction workflow:** expenses have no edit or reversal operation; a wrong expense cannot be corrected except
-  by adding another. Not audited or built (needs a reversal event design).
+## Independent review of this branch
+No human or automated review had been left on PR #36 when this was written, so a high-effort review of the branch diff against `main` was run. Six findings. Fixed: a cash reversal could credit a drawer that was never debited, and the full sync did one cloud read per customer. Not fixed, listed below: concurrent first opening balances on two devices, statement shows only the latest opening entry, Z-report not on the central summary, and a pre-existing 500-row cap on the expenses screen.
+
+## Not done
+- **Concurrent first opening balances:** if two devices record a first opening balance for the same party at the same time, they tie at version 1 and the cloud copy wins silently. The other entry survives only in the audit log. Needs a conflict-review flow.
+- **Opening balance in statements** shows the latest entry only, dated at its as-of date; a statement range ending before a corrected date shows no opening line (the ledger balance is correct).
+- **Expense edit:** there is no in-place edit by design; use reverse and re-enter.
+- **Expenses screen** loads at most 500 rows (pre-existing); totals there use that list.
 - **Customer matching by name** has the same name-only duplication risk as suppliers did; not changed.
 - **FIN-007 / T59 migration:** no schema change was made, so no migration exists or was tested.
-- **Z-report** still uses its own totals; it was not switched to the new summary.
-- **Bills list and receipts** still label a bank-transfer bill as "Card"; the stored data is correct.
+- **Z-report** still uses its own totals (`summarizeReportExpenses`); it handles reversals but was not switched to the new summary.
 - **Worker payment classification** beyond the existing Salaries category and the new Staff meals category.
-- **Charts / UX-006**, mobile and RTL visual QA (UX-007), and the T61-T70 UI scenarios were not run in a browser.
+- **Charts / UX-006**, RTL visual QA (UX-007) and the T61-T70 UI scenarios were not run in a browser. The supplier screens (opening balance) share the customer code and have no browser test.
 - Manual QA scenarios A-H were not run.
 
 ## Verification actually run
 | Command | Result |
 |---|---|
 | `npm run typecheck` | passed |
-| `npm test` | passed: 244 unit, 167 integration, 56 component |
+| `npm test` | passed: 252 unit, 189 integration, 56 component |
 | `npm run verify` | passed (typecheck, rules smoke check, accounting smoke check) |
 | `npm run build` | passed |
-| `npm run test:e2e -- --project=desktop-chrome` | 19 passed, 0 failed, 3 skipped on the final run (installed Chrome; one login-page timeout seen once under parallel load passed on rerun). Three earlier failures predated this branch. Cash-sale and price-edit were a real POS bug: finalising the last open invoice showed "No open invoices" and never rendered the receipt panel, so the bill link and "New sale" were lost. Fixed in `pos-screen.tsx`. Product-edit used a `getByLabel` locator that no longer matched, so it now uses the textbox role with the same name (same assertions). Mobile project not run. |
+| `npm run test:e2e` desktop-chrome | 21 passed, 0 failed, 3 skipped (installed Chrome) |
+| `npm run test:e2e` mobile-chrome | 11 passed, 0 failed, 13 skipped (those tests are desktop-only by design) |
 | `npm run test:rules` | NOT RUN: Java is not installed. `firestore.rules` was not changed. |
 
 ## Deployment and rollback
 No schema version change, no migration, no Firestore rules change. Rollback is a revert of the branch. Old app
 versions that read a bank-transfer record treat it as card.
+
+**Mixed-version caveat (update every device together).** An older app build does not know about expense reversals: it would
+show a reversal row as an extra expense instead of cancelling the original. It also pushes whole customer and supplier
+records without the opening-balance fields or the version guard, so an old device could overwrite them. Roll the update
+out to all devices of a shop before anyone records a reversal or an opening balance.

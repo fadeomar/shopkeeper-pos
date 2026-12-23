@@ -104,4 +104,23 @@ describe('expense reversal (EXP-003)', () => {
     await expect(reverseExpense({ expenseId: e.id, reason: 'x' })).rejects.toMatchObject({ code: 'SHIFT_REQUIRED_FOR_CASH_ACTION' });
     expect(await db.expenses.count()).toBe(1);
   });
+
+  it('a cash expense that never touched a drawer does not credit a later shift when reversed', async () => {
+    const orphan = await recordExpense({ category: 'other', amount: 80, paymentMethod: 'cash' }); // no open shift
+    expect(orphan.shiftId).toBeUndefined();
+    const shift = await openShift({ openingCash: 300, cashierName: 'Owner' });
+    const reversal = await reverseExpense({ expenseId: orphan.id, reason: 'entered by mistake' });
+    expect(reversal.shiftId).toBeUndefined();
+    expect((await computeExpectedCash(shift)).expectedCash).toBe(300);
+  });
+
+  it('when the original shift is closed, the reversal goes to the current open shift', async () => {
+    const first = await openShift({ openingCash: 100, cashierName: 'Owner' });
+    const e = await recordExpense({ category: 'other', amount: 20, paymentMethod: 'cash' });
+    await db.shifts.update(first.id, { status: 'closed' });
+    const second = await openShift({ openingCash: 100, cashierName: 'Owner' });
+    const reversal = await reverseExpense({ expenseId: e.id, reason: 'refunded by supplier' });
+    expect(reversal.shiftId).toBe(second.id);
+    expect((await computeExpectedCash(second)).expectedCash).toBe(120);
+  });
 });

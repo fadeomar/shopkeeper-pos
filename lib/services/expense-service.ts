@@ -144,8 +144,10 @@ export interface ReverseExpenseInput {
  * Cancel an expense by appending a reversal row. The original is never edited
  * or deleted. The reversal copies the original's amount, method, category,
  * beneficiary and report date, so reports net the pair to zero in the same
- * period exactly once. A cash reversal puts the money back into the drawer of
- * the CURRENT open shift (never a closed one). To correct a wrong amount,
+ * period exactly once. A cash reversal puts the money back into the drawer the
+ * original came out of: the same shift when it is still open, no shift when the
+ * original had none (it never touched a drawer), and otherwise the CURRENT open
+ * shift (never a closed one). To correct a wrong amount,
  * reverse it and record the right expense.
  *
  * Idempotent: the reversal id is derived from the original, so a double click
@@ -162,7 +164,7 @@ export async function reverseExpense(input: ReverseExpenseInput): Promise<Expens
     db.shifts.where('status').equals('open').first(),
   ]);
 
-  const reversal = await db.transaction('rw', [db.expenses, db.syncQueue], async () => {
+  const reversal = await db.transaction('rw', [db.expenses, db.shifts, db.syncQueue], async () => {
     const original = await db.expenses.get(input.expenseId);
     if (!original || original.reversalOf) {
       throw new AppError(AppErrorCode.EXPENSE_NOT_REVERSIBLE);
@@ -170,7 +172,20 @@ export async function reverseExpense(input: ReverseExpenseInput): Promise<Expens
     if (await db.expenses.get(reversalIdFor(original.id))) {
       throw new AppError(AppErrorCode.EXPENSE_ALREADY_REVERSED);
     }
-    if (settings?.requireShift && original.paymentMethod === 'cash' && !activeShift) {
+    // Where the money goes back: the original's shift if still open; nowhere if
+    // the original never touched a drawer; else today's open shift.
+    const originalShift = original.shiftId ? await db.shifts.get(original.shiftId) : undefined;
+    const reversalShiftId = !original.shiftId
+      ? undefined
+      : originalShift?.status === 'open'
+        ? originalShift.id
+        : activeShift?.id;
+    if (
+      settings?.requireShift &&
+      original.paymentMethod === 'cash' &&
+      original.shiftId &&
+      !reversalShiftId
+    ) {
       throw new AppError(AppErrorCode.SHIFT_REQUIRED_FOR_CASH_ACTION);
     }
 
@@ -185,7 +200,7 @@ export async function reverseExpense(input: ReverseExpenseInput): Promise<Expens
       // Same report day as the original so the pair always nets in one period.
       expenseDate: original.expenseDate || recordDateKey(original.createdAt),
       reversalOf: original.id,
-      shiftId: activeShift?.id,
+      shiftId: reversalShiftId,
       createdAt: nowIso(),
       syncStatus: 'pending',
     };

@@ -1,4 +1,4 @@
-import { writeBatch, doc, getDoc, setDoc, runTransaction } from 'firebase/firestore';
+import { writeBatch, doc, collection, getDocs, setDoc, getDoc, runTransaction } from 'firebase/firestore';
 import { firestore } from './config';
 import { db } from '@/lib/db/schema';
 import { nowIso } from '@/lib/utils/date';
@@ -99,13 +99,29 @@ async function reconcileOpeningBalances<T extends { id: string } & OpeningBalanc
   collectionName: 'customers' | 'suppliers',
   records: T[],
 ): Promise<T[]> {
+  // One read for the whole collection when several records are pushed (full
+  // sync); a single record (the usual queued job) is read on its own.
+  let cloudById: Map<string, OpeningBalanceFields> | undefined;
+  if (records.length > 1) {
+    try {
+      const all = await getDocs(collection(firestore, `users/${uid}/${collectionName}`));
+      cloudById = new Map(all.docs.map((d) => [d.id, d.data() as OpeningBalanceFields]));
+    } catch {
+      cloudById = undefined;
+    }
+  }
   const out: T[] = [];
   for (const record of records) {
     let merged = record;
     try {
-      const snap = await getDoc(doc(firestore, `users/${uid}/${collectionName}/${record.id}`));
-      if (snap.exists()) {
-        merged = mergeOpeningBalance(record, snap.data() as OpeningBalanceFields, true);
+      let cloud: OpeningBalanceFields | undefined;
+      if (cloudById) cloud = cloudById.get(record.id);
+      else if (records.length === 1) {
+        const snap = await getDoc(doc(firestore, `users/${uid}/${collectionName}/${record.id}`));
+        cloud = snap.exists() ? (snap.data() as OpeningBalanceFields) : undefined;
+      }
+      if (cloud) {
+        merged = mergeOpeningBalance(record, cloud, true);
         if (openingBalanceDiffers(merged, record)) {
           const patch: OpeningBalanceFields = {};
           for (const key of OPENING_BALANCE_KEYS) (patch as Record<string, unknown>)[key] = merged[key];
