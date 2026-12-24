@@ -22,13 +22,21 @@ const CASHIER_PAGES: AxePage[] = [
   { path: '/customers', name: 'customers', heading: /^customers$/i, authenticated: true },
   { path: '/reports', name: 'reports', heading: /^reports$/i, authenticated: true },
   { path: '/settings', name: 'settings', heading: /^settings$/i, authenticated: true },
+  { path: '/bills', name: 'bills', heading: /./, authenticated: true },
+  { path: '/shift', name: 'shift', heading: /./, authenticated: true },
+  { path: '/expenses', name: 'expenses', heading: /./, authenticated: true },
+  { path: '/cash', name: 'cash', heading: /./, authenticated: true },
+  { path: '/suppliers', name: 'suppliers', heading: /./, authenticated: true },
+  { path: '/purchases', name: 'purchases', heading: /./, authenticated: true },
+  { path: '/reports/z', name: 'z report', heading: /./, authenticated: true },
+  { path: '/audit', name: 'audit', heading: /./, authenticated: true },
 ];
 
 function formatAxeViolations(violations: Awaited<ReturnType<AxeBuilder['analyze']>>['violations']) {
   return violations
     .map((violation) => {
       const nodes = violation.nodes
-        .slice(0, 3)
+        .slice(0, 40)
         .map((node) => `  - ${node.target.join(' ')}: ${node.failureSummary?.replace(/\s+/g, ' ') ?? 'No summary'}`)
         .join('\n');
       return `${violation.id} (${violation.impact ?? 'unknown'}): ${violation.help}\n${nodes}`;

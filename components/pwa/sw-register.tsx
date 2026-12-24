@@ -447,7 +447,7 @@ export function ServiceWorkerRegister() {
       {pendingCount > 0 && (
         <span
           title={t("sync.waitingCloud")}
-          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-info/15 text-info"
+          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-900 text-blue-100"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-info animate-pulse" />
           {t("sync.pendingBadge", { count: pendingCount })}

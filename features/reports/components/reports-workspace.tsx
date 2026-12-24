@@ -49,7 +49,7 @@ function ProductRows({
   const { t } = useLocale();
   if (rows.length === 0) {
     return (
-      <p className="py-8 text-center text-sm text-slate-400">{emptyText}</p>
+      <p className="py-8 text-center text-sm text-slate-500">{emptyText}</p>
     );
   }
 
@@ -95,7 +95,7 @@ function CategoryRows({
 }) {
   const { t } = useLocale();
   if (rows.length === 0) {
-    return <p className="py-8 text-center text-sm text-slate-400">{emptyText}</p>;
+    return <p className="py-8 text-center text-sm text-slate-500">{emptyText}</p>;
   }
   return (
     <div className="divide-y divide-slate-100">
@@ -128,7 +128,7 @@ function PartyRows({
 }) {
   const { t } = useLocale();
   if (rows.length === 0) {
-    return <p className="py-8 text-center text-sm text-slate-400">{emptyText}</p>;
+    return <p className="py-8 text-center text-sm text-slate-500">{emptyText}</p>;
   }
   return (
     <div className="divide-y divide-slate-100">

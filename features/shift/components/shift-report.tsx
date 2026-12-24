@@ -108,7 +108,7 @@ export function ShiftReport({
         </div>
 
         <div className="space-y-1 border-b border-dashed border-slate-300 pb-3 mb-3">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
             {t("shift.cashCollected")}
           </p>
           <Row

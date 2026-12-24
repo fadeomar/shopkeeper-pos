@@ -196,11 +196,11 @@ function AdminShell({ children }: { children: React.ReactNode }) {
             <span className="text-xs text-slate-400 truncate">
               {user?.name}
             </span>
-            <span className="text-xs text-slate-500 bg-slate-800 px-1.5 py-0.5 rounded-full shrink-0">
+            <span className="text-xs text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded-full shrink-0">
               Admin
             </span>
           </div>
-          <div className="text-xs text-slate-500 mb-3 truncate">
+          <div className="text-xs text-slate-400 mb-3 truncate">
             {user?.email}
           </div>
           <SafeSignOutButton className="w-full text-start text-xs text-slate-400 hover:text-white transition-colors" />
@@ -453,7 +453,7 @@ function CashierShell({ children }: { children: React.ReactNode }) {
             <div className="text-xs text-slate-400 mb-1 truncate">
               {user?.name}
             </div>
-            <div className="text-xs text-slate-500 mb-3 truncate">
+            <div className="text-xs text-slate-400 mb-3 truncate">
               {user?.email}
             </div>
             <SyncStatusBadge />
@@ -672,7 +672,7 @@ function PendingScreen({ onLogout }: { onLogout: () => void }) {
           {t("auth.pendingTitle")}
         </h2>
         <p className="text-sm text-slate-500 mb-2">{t("auth.pendingDesc")}</p>
-        <p className="text-xs text-slate-400 mb-6">
+        <p className="text-xs text-slate-500 mb-6">
           {t("auth.pendingContactAdmin")}
         </p>
         {checked && (
@@ -807,7 +807,7 @@ function SubscriptionExpiredScreen({ onLogout }: { onLogout: () => void }) {
             : t("auth.subscriptionExpiredDesc")}
         </p>
         {user?.subscriptionEndAt && !isSuspended && (
-          <p className="text-xs text-slate-400 mb-5">
+          <p className="text-xs text-slate-500 mb-5">
             {t("auth.subscriptionExpiredOn", {
               date: subscriptionExpiryDateLabel(user),
             })}
@@ -996,7 +996,7 @@ function SignUpForm({ onBack }: { onBack: () => void }) {
               label={
                 <span>
                   {t("auth.phone")}{" "}
-                  <span className="font-normal text-slate-400">
+                  <span className="font-normal text-slate-500">
                     {t("auth.phoneOptional")}
                   </span>
                 </span>

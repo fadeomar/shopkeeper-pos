@@ -138,7 +138,7 @@ export function WeightEditorModal({
           </span>
         </div>
 
-        <p className="text-xs text-slate-400">
+        <p className="text-xs text-slate-500">
           {t("weight.available")}: {formatWeight(availableGrams)}
         </p>
       </div>

@@ -1078,7 +1078,7 @@ export function PurchaseEntryScreen() {
                 className="w-[120px]"
                 fullWidth={false}
               />
-              <span className="text-xs text-slate-400">{t("weight.kgUnit")}</span>
+              <span className="text-xs text-slate-500">{t("weight.kgUnit")}</span>
             </div>
           );
         }
@@ -1110,10 +1110,10 @@ export function PurchaseEntryScreen() {
               fullWidth={false}
             />
             {item.saleType === "weight" && (
-              <span className="text-xs text-slate-400">{t("weight.perKgSuffix")}</span>
+              <span className="text-xs text-slate-500">{t("weight.perKgSuffix")}</span>
             )}
             {item.saleType === "multi_unit" && item.purchaseUnitName && (
-              <span className="text-xs text-slate-400">/ {item.purchaseUnitName}</span>
+              <span className="text-xs text-slate-500">/ {item.purchaseUnitName}</span>
             )}
           </div>
         );
@@ -1205,7 +1205,7 @@ export function PurchaseEntryScreen() {
                   className="w-[120px]"
                   fullWidth={false}
                 />
-                <span className="text-xs text-slate-400">{t("weight.kgUnit")}</span>
+                <span className="text-xs text-slate-500">{t("weight.kgUnit")}</span>
               </div>
             ) : selectedProductForLine?.saleType === "multi_unit" ? (
               <div className="flex items-center gap-1">
@@ -1354,7 +1354,7 @@ export function PurchaseEntryScreen() {
                         type="button"
                         onClick={() => removeLine(purchaseLineKey(item))}
                         aria-label={t("common.remove")}
-                        className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-danger-soft hover:text-danger transition-colors"
+                        className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-danger-soft hover:text-danger transition-colors"
                       >
                         <X size={16} aria-hidden />
                       </button>
@@ -1473,7 +1473,7 @@ export function PurchaseEntryScreen() {
                       <Store
                         size={15}
                         aria-hidden
-                        className="shrink-0 text-slate-400"
+                        className="shrink-0 text-slate-500"
                       />
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-slate-800 truncate">
@@ -1490,7 +1490,7 @@ export function PurchaseEntryScreen() {
                         type="button"
                         onClick={() => setSupplierSheetOpen(true)}
                         aria-label={t("purchases.pickSupplier")}
-                        className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-surface-soft hover:text-slate-600 transition-colors"
+                        className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-surface-soft hover:text-slate-600 transition-colors"
                       >
                         <Search size={14} aria-hidden />
                       </button>
@@ -1506,7 +1506,7 @@ export function PurchaseEntryScreen() {
                           });
                         }}
                         aria-label={t("purchases.clearSupplier")}
-                        className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-danger-soft hover:text-danger transition-colors"
+                        className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-danger-soft hover:text-danger transition-colors"
                       >
                         <X size={14} aria-hidden />
                       </button>
@@ -1532,7 +1532,7 @@ export function PurchaseEntryScreen() {
                 <details className="group rounded-xl border border-border-default bg-surface px-3 py-2">
                   <summary className="cursor-pointer list-none text-sm font-semibold text-slate-700">
                     {t("purchases.invoiceDetails")}
-                    <span className="ms-2 text-xs font-normal text-slate-400">
+                    <span className="ms-2 text-xs font-normal text-slate-500">
                       {t("purchases.invoiceDetailsHelper")}
                     </span>
                   </summary>
@@ -1918,7 +1918,7 @@ export function PurchaseEntryScreen() {
             <Search
               size={15}
               aria-hidden
-              className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+              className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none"
             />
             <input
               type="text"
@@ -1928,7 +1928,7 @@ export function PurchaseEntryScreen() {
               aria-label={t("purchases.searchSuppliers")}
               className={clsx(
                 "w-full rounded-xl border border-border-default bg-surface py-2 ps-9 pe-3",
-                "text-sm text-slate-800 placeholder:text-slate-400",
+                "text-sm text-slate-800 placeholder:text-slate-500",
                 "focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-border-strong",
                 "[font-size:16px]", // prevents mobile zoom
               )}
@@ -1996,7 +1996,7 @@ export function PurchaseEntryScreen() {
                 </span>
                 {t("purchases.enterManually")}
               </span>
-              <span className="text-lg leading-none text-slate-400 transition-transform group-open:rotate-90">›</span>
+              <span className="text-lg leading-none text-slate-500 transition-transform group-open:rotate-90">›</span>
             </summary>
             <div className="mt-3 flex flex-col gap-3">
               <p className="text-xs leading-5 text-slate-500">

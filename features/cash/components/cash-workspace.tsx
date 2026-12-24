@@ -218,7 +218,7 @@ export function CashWorkspace() {
           <span className="text-xs text-slate-600">
             {row.original.reason ?? "—"}
             {row.original.referenceLabel && (
-              <span className="block text-[10px] text-slate-400">
+              <span className="block text-[10px] text-slate-500">
                 {row.original.referenceLabel}
               </span>
             )}

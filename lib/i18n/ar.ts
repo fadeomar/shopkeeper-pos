@@ -100,6 +100,7 @@ export const ar: TranslationDict = {
     previous: "السابق",
     next: "التالي",
     last: "الأخيرة",
+    actionsColumn: "الإجراءات",
     paginationNav: "التنقل بين الصفحات",
   },
   searchableSelect: {

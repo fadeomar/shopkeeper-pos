@@ -1345,7 +1345,7 @@ export function PosScreen() {
           fullWidth={layout === "card"}
         />
         {suffix && (
-          <span className="text-[11px] text-slate-400" dir="ltr">
+          <span className="text-[11px] text-slate-500" dir="ltr">
             {suffix}
           </span>
         )}
@@ -1986,7 +1986,7 @@ export function PosScreen() {
                   {watchedCustomerName || watchedCustomerPhone ? (
                     /* Selected customer chip */
                     <div className="flex items-center gap-2 rounded-xl border border-border-default bg-surface px-3 py-2">
-                      <Users size={15} aria-hidden className="shrink-0 text-slate-400" />
+                      <Users size={15} aria-hidden className="shrink-0 text-slate-500" />
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-slate-800 truncate">
                           {watchedCustomerName || "—"}
@@ -2002,7 +2002,7 @@ export function PosScreen() {
                         type="button"
                         onClick={() => setCustomerSheetOpen(true)}
                         aria-label={t("billing.pickCustomer")}
-                        className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-surface-soft hover:text-slate-600 transition-colors"
+                        className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-surface-soft hover:text-slate-600 transition-colors"
                       >
                         <Search size={14} aria-hidden />
                       </button>
@@ -2014,7 +2014,7 @@ export function PosScreen() {
                           form.setValue("customerPhone", "", { shouldDirty: true });
                         }}
                         aria-label={t("billing.clearCustomer")}
-                        className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-danger-soft hover:text-danger transition-colors"
+                        className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-danger-soft hover:text-danger transition-colors"
                       >
                         <X size={14} aria-hidden />
                       </button>
@@ -2493,7 +2493,7 @@ export function PosScreen() {
             <Search
               size={15}
               aria-hidden
-              className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+              className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none"
             />
             <input
               type="text"
@@ -2503,7 +2503,7 @@ export function PosScreen() {
               aria-label={t("billing.searchCustomers")}
               className={clsx(
                 "w-full rounded-xl border border-border-default bg-surface py-2 ps-9 pe-3",
-                "text-sm text-slate-800 placeholder:text-slate-400",
+                "text-sm text-slate-800 placeholder:text-slate-500",
                 "focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-border-strong",
                 "[font-size:16px]", // prevents mobile zoom
               )}
@@ -2571,7 +2571,7 @@ export function PosScreen() {
                 </span>
                 {t("billing.enterManually")}
               </span>
-              <span className="text-lg leading-none text-slate-400 transition-transform group-open:rotate-90">›</span>
+              <span className="text-lg leading-none text-slate-500 transition-transform group-open:rotate-90">›</span>
             </summary>
             <div className="mt-3 flex flex-col gap-3">
               <p className="text-xs leading-5 text-slate-500">

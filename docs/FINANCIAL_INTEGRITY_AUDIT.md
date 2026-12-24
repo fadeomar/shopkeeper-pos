@@ -80,9 +80,10 @@ screen was open.
 - A mistaken shift that has already been closed cannot be cancelled from the screen.
 
 ## Accessibility
-Warning and success text colours were darkened app-wide (`--color-warning` #92400E, `--color-success` #047857) and are covered by `tests/unit/design/status-contrast.test.ts`. The two new report tables can now be scrolled by keyboard.
-
-The app still fails WCAG 2.2 AA in the axe scan (`npm run test:e2e:axe`: 16 of 18 failed on 24 December, before the table fix). Remaining, from before this branch's colour changes: info text on its soft and dark backgrounds, danger text on its soft background, several muted grey texts, and an unlabelled column-header button on the customers table.
+`npm run test:e2e:axe` passes: 34 of 34 on 24 December (17 pages, desktop and mobile, installed Chrome). Eight pages were added to the scan.
+- Darkened: warning #92400E, success #047857, danger #B91C1C, info #1D4ED8, money #8A5A12, muted text #545F78, slate-500 #556274. Grey text on light screens moved from slate-400 to slate-500; dark panels use slate-400. `tests/unit/design/status-contrast.test.ts` covers the tokens.
+- Blank "actions" column headers now have a name for screen readers, faded text in the invoice tray is solid, and the report tables scroll by keyboard.
+- Not covered by the scan: Arabic screens, open dialogs, signed-out states other than the login and guide pages, admin pages, and manual keyboard or screen reader testing. This is not a full WCAG 2.2 AA audit.
 
 ## Upgrade and backward compatibility (final QA stretch)
 - **No schema or rules change.** The Dexie version is still 18 (asserted by a test). Every new field is optional: shifts gain `cancelledAt`, `cancelledReason`, `cancelledByName`; earlier stretches added opening balances, `returnEvents`, `reversalOf`, `electronicChannel`. Cloud documents use the existing generic rule (emulator tests cover the new shift fields).
@@ -110,7 +111,7 @@ No human or automated review had been left on PR #36, so a high-effort review of
 | Command | Result |
 |---|---|
 | `npm run typecheck` | passed |
-| `npm test` | passed: 266 unit, 209 integration, 56 component |
+| `npm test` | passed: 270 unit, 209 integration, 56 component |
 | `npm run verify` | passed (typecheck, rules smoke check, accounting smoke check) |
 | `npm run build` | passed |
 | `npm run test:e2e` desktop-chrome and mobile-chrome, one run (installed Chrome) | 36 passed, 0 failed, 18 skipped (desktop-only tests are skipped on mobile). Includes the new shift-confirmation and shift-cancel tests. Re-run on 24 December after the follow-up changes, same result. |

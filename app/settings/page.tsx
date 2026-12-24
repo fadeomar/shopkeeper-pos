@@ -96,7 +96,7 @@ function ToggleRow({
       />
       <span className="flex flex-col gap-0.5">
         <span className="text-sm font-medium text-slate-700">{label}</span>
-        {hint && <span className="text-xs text-slate-400">{hint}</span>}
+        {hint && <span className="text-xs text-slate-500">{hint}</span>}
       </span>
     </label>
   );
@@ -606,7 +606,7 @@ function RolePermissionsCard() {
                 >
                   {roleLabels[role]}
                   {role === "owner" && (
-                    <span className="block text-[10px] font-normal text-slate-400">
+                    <span className="block text-[10px] font-normal text-slate-500">
                       {t("settings.roleFullAccess")}
                     </span>
                   )}
@@ -752,7 +752,7 @@ function CloudBackupCard() {
           />
         </div>
       ) : (
-        <p className="text-xs text-slate-400">{t("settings.neverSynced")}</p>
+        <p className="text-xs text-slate-500">{t("settings.neverSynced")}</p>
       )}
     </SectionCard>
   );
@@ -1051,7 +1051,7 @@ function SyncStat({
         wide && "col-span-2 sm:col-span-1",
       )}
     >
-      <span className="text-xs text-slate-400">{label}</span>
+      <span className="text-xs text-slate-500">{label}</span>
       <span className="text-sm font-medium text-slate-700 tabular-nums">
         {value}
       </span>

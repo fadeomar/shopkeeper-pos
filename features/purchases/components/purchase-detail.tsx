@@ -226,7 +226,7 @@ export function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
       // bought-unit count (+10 box) the old UI mistakenly showed.
       cell: ({ row }) => {
         const item = row.original;
-        if (isMiscLine(item)) return <span className="text-slate-400">—</span>;
+        if (isMiscLine(item)) return <span className="text-slate-500">—</span>;
         const product = productById.get(item.originalProductId);
         const baseUnitName = product ? getBaseUnitName(product) : "";
         return (

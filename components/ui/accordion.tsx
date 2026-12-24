@@ -70,7 +70,7 @@ export function AccordionItem({
           <ChevronDownIcon
             size={18}
             className={
-              "shrink-0 text-slate-400 transition-transform duration-200 motion-reduce:transition-none " +
+              "shrink-0 text-slate-500 transition-transform duration-200 motion-reduce:transition-none " +
               (open ? "rotate-180" : "")
             }
           />

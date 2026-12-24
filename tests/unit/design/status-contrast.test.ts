@@ -24,7 +24,7 @@ function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-describe('warning and success colours meet WCAG 2.2 AA as small text', () => {
+describe('text colours meet WCAG 2.2 AA as small text', () => {
   for (const name of ['warning', 'success'] as const) {
     it(`${name} on white and on its soft background`, () => {
       expect(contrast(cssColour(name), '#FFFFFF')).toBeGreaterThanOrEqual(4.5);
@@ -32,4 +32,19 @@ describe('warning and success colours meet WCAG 2.2 AA as small text', () => {
       expect(colors.states[name]).toBe(cssColour(name));
     });
   }
+
+  for (const name of ['danger', 'info', 'money'] as const) {
+    it(`${name} on white and on its soft background`, () => {
+      expect(contrast(cssColour(name), '#FFFFFF')).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(cssColour(name), cssColour(`${name}-soft`))).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+
+  it('grey text on white, the app background and soft surfaces', () => {
+    for (const grey of [cssColour('text-muted'), cssColour('slate-500')]) {
+      for (const bg of ['#FFFFFF', colors.background.app, colors.background.surfaceSoft]) {
+        expect(contrast(grey, bg)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
 });

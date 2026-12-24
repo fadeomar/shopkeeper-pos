@@ -8,7 +8,7 @@ export const colors = {
   text: {
     primary: "#0b1220",
     secondary: "#2a3754",
-    muted: "#64708a",
+    muted: "#545F78",
     inverse: "#ffffff",
   },
   border: {
@@ -26,15 +26,15 @@ export const colors = {
     successSoft: "#D1FAE5",
     warning: "#92400E",
     warningSoft: "#FED7AA",
-    danger: "#DC2626",
+    danger: "#B91C1C",
     dangerSoft: "#FEE2E2",
-    info: "#2563EB",
+    info: "#1D4ED8",
     infoSoft: "#DBEAFE",
     neutral: "#475569",
     neutralSoft: "#f1f5f9",
   },
   money: {
-    primary: "#B7791F",
+    primary: "#8A5A12",
     soft: "#FEF3C7",
   },
 } as const;

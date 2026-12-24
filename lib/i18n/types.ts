@@ -108,6 +108,7 @@ export interface TranslationDict {
     next: string;
     last: string;
     /** aria-label for the pagination <nav> */
+    actionsColumn: string;
     paginationNav: string;
   };
   searchableSelect: {

@@ -228,15 +228,15 @@ export default function AdminUsersPage() {
               {u.name}
             </Link>
             {u.uid === currentUser?.uid && (
-              <span className="ms-2 text-xs text-slate-400">
+              <span className="ms-2 text-xs text-slate-500">
                 ({t("common.self")})
               </span>
             )}
-            <div className="truncate text-xs text-slate-400">{u.email}</div>
+            <div className="truncate text-xs text-slate-500">{u.email}</div>
             {u.phone && (
               <a
                 href={`tel:${u.phone}`}
-                className="text-xs text-slate-400 hover:text-info"
+                className="text-xs text-slate-500 hover:text-info"
               >
                 {u.phone}
               </a>
@@ -253,7 +253,7 @@ export default function AdminUsersPage() {
         return summary ? (
           <HealthBadge health={summary.syncHealth} />
         ) : (
-          <span className="text-xs text-slate-300">{t("common.loading")}</span>
+          <span className="text-xs text-slate-500">{t("common.loading")}</span>
         );
       },
     },
@@ -265,7 +265,7 @@ export default function AdminUsersPage() {
         return summary?.lastSyncAt ? (
           relativeTime(summary.lastSyncAt, t)
         ) : (
-          <span className="text-slate-300">{t("admin.noBackup")}</span>
+          <span className="text-slate-500">{t("admin.noBackup")}</span>
         );
       },
     },
@@ -314,7 +314,7 @@ export default function AdminUsersPage() {
         const u = row.original;
         if (u.uid === currentUser?.uid)
           return (
-            <span className="text-xs text-slate-400">{t("common.self")}</span>
+            <span className="text-xs text-slate-500">{t("common.self")}</span>
           );
         const iconSize = 16;
         const actions: ActionMenuItem[] = [
@@ -765,7 +765,7 @@ function SubscriptionCell({ user }: { user: AppUser }) {
           <>
             {t("admin.expires")}: {subscriptionExpiryDateLabel(user)}
             {typeof days === "number" && days >= 0 && (
-              <span className="ms-1 text-slate-400">
+              <span className="ms-1 text-slate-500">
                 ({t("admin.daysLeft", { count: days })})
               </span>
             )}
@@ -774,7 +774,7 @@ function SubscriptionCell({ user }: { user: AppUser }) {
           "—"
         )}
       </div>
-      <div className="text-xs text-slate-400">
+      <div className="text-xs text-slate-500">
         {user.contactedAt
           ? `${t("admin.contacted")} ${user.contactedAt.slice(0, 10)}`
           : t("admin.notContacted")}
@@ -906,7 +906,7 @@ function CreateUserForm({
           label={
             <span>
               {t("admin.phone")}{" "}
-              <span className="text-slate-400">{t("admin.optional")}</span>
+              <span className="text-slate-500">{t("admin.optional")}</span>
             </span>
           }
         >

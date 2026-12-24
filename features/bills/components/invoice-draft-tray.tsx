@@ -66,7 +66,7 @@ export function InvoiceDraftTray({
                   )}
                 >
                   <span>{draft.draftNumber}</span>
-                  <span className="text-[9px] font-semibold opacity-75">
+                  <span className="text-[9px] font-semibold">
                     {draft.items.length}
                   </span>
                 </button>
@@ -137,7 +137,7 @@ export function InvoiceDraftTray({
                     <span className="truncate text-xs font-bold leading-tight">
                       {label}
                     </span>
-                    <span className="truncate text-[11px] font-medium leading-tight opacity-75">
+                    <span className="truncate text-[11px] font-medium leading-tight">
                       {draft.items.length} {t("billing.items")} ·{" "}
                       <span dir="ltr">
                         {formatCurrency(totals.totalAmount, currency)}

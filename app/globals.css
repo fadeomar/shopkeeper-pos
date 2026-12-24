@@ -20,7 +20,7 @@
   /* Text */
   --color-text: #0b1220;           /* primary */
   --color-text-secondary: #2a3754;
-  --color-text-muted: #64708a;
+  --color-text-muted: #545F78;
   --color-text-inverse: #ffffff;
 
   /* Borders — green-tinted */
@@ -39,13 +39,13 @@
   --color-success-soft: #D1FAE5;
   --color-warning: #92400E;
   --color-warning-soft: #FED7AA;
-  --color-danger: #DC2626;
+  --color-danger: #B91C1C;
   --color-danger-soft: #FEE2E2;
-  --color-info: #2563EB;           /* kept blue — links/info stay distinct from brand */
+  --color-info: #1D4ED8;           /* kept blue — links/info stay distinct from brand */
   --color-info-soft: #DBEAFE;
 
   /* Money accent — revenue/cash accents, used sparingly */
-  --color-money: #B7791F;
+  --color-money: #8A5A12;
   --color-money-soft: #FEF3C7;
 
   /* Elevation */
@@ -90,6 +90,8 @@
   --color-fg: var(--color-text);
   --color-fg-secondary: var(--color-text-secondary);
   --color-fg-muted: var(--color-text-muted);
+  /* Tailwind's slate-500 is below 4.5:1 on the app background and tints. */
+  --color-slate-500: #556274;
   --color-fg-inverse: var(--color-text-inverse);
 
   --color-border-subtle: var(--color-border-subtle);

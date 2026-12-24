@@ -27,11 +27,11 @@ Retail POS green palette. All colors flow through CSS variables in `app/globals.
 | `bg-success-soft` | `--color-success-soft` | `#D1FAE5` | Success banners, highlight rows |
 | `bg-warning` / `text-warning` | `--color-warning` | `#92400E` | Low stock, pending sync, overpayment |
 | `bg-warning-soft` | `--color-warning-soft` | `#FED7AA` | Warning banners, conflict badges |
-| `bg-danger` / `text-danger` | `--color-danger` | `#DC2626` | Destructive actions, failed sync |
+| `bg-danger` / `text-danger` | `--color-danger` | `#B91C1C` | Destructive actions, failed sync |
 | `bg-danger-soft` | `--color-danger-soft` | `#FEE2E2` | Error banners |
-| `bg-info` / `text-info` | `--color-info` | `#2563EB` | Links, info badges, syncing state — kept blue to stay distinct from brand |
+| `bg-info` / `text-info` | `--color-info` | `#1D4ED8` | Links, info badges, syncing state — kept blue to stay distinct from brand |
 | `bg-info-soft` | `--color-info-soft` | `#DBEAFE` | Info banners, syncing badges |
-| `bg-money` / `text-money` | `--color-money` | `#B7791F` | Revenue/cash accent (use sparingly) |
+| `bg-money` / `text-money` | `--color-money` | `#8A5A12` | Revenue/cash accent (use sparingly) |
 | `bg-money-soft` | `--color-money-soft` | `#FEF3C7` | Money-related soft backgrounds |
 | `bg-app` | `--color-app` | `#F6F7F2` | Page background (warm tint) |
 | `bg-surface` | `--color-surface` | `#FFFFFF` | Cards, panels |

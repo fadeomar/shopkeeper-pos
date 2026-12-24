@@ -217,7 +217,7 @@ export default function DashboardPage() {
           </h3>
           <div className="flex flex-col divide-y divide-slate-100">
             {(stockMovements ?? []).length === 0 && (
-              <p className="text-sm text-slate-400 py-2">
+              <p className="text-sm text-slate-500 py-2">
                 {t("dashboard.noMovements")}
               </p>
             )}
@@ -251,7 +251,7 @@ export default function DashboardPage() {
                       {mv.movementType}
                     </p>
                     {(mv.note || mv.referenceType) && (
-                      <p className="text-xs text-slate-400 truncate">
+                      <p className="text-xs text-slate-500 truncate">
                         {mv.note || mv.referenceType}
                       </p>
                     )}

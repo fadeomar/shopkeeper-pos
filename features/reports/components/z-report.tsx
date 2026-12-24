@@ -197,7 +197,7 @@ export function ZReport() {
           <p className="mt-2 text-xs font-semibold text-slate-600">
             {t("reports.zReportTitle")} · {periodLabel}
           </p>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-500">
             {t("reports.zEndOfDay")}: {formatDateTime(new Date().toISOString())}
           </p>
         </Card>
@@ -404,7 +404,7 @@ export function ZReport() {
           </Card>
         )}
 
-        <p className="text-center text-xs text-slate-400">
+        <p className="text-center text-xs text-slate-500">
           {t("reports.zEndOfDay")}: {formatDateTime(new Date().toISOString())}
         </p>
       </div>

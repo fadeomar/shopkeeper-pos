@@ -327,7 +327,9 @@ export function DataTable<TData>({
                     : undefined;
                   return (
                     <th key={header.id} className={typographyClasses.tableHead} aria-sort={ariaSort}>
-                      {header.isPlaceholder ? null : (
+                      {header.isPlaceholder ? null : header.column.columnDef.header === '' ? (
+                        <span className="sr-only">{t('dataTable.actionsColumn')}</span>
+                      ) : (
                         <button
                           type="button"
                           className={clsx('inline-flex items-center gap-1 text-start', canSort && 'cursor-pointer hover:text-slate-800')}

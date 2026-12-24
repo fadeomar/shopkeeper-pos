@@ -231,7 +231,7 @@ export function ProductsTable({
             </Badge>
           )}
           {row.original.shelfLocation && (
-            <div className="text-xs text-slate-400">
+            <div className="text-xs text-slate-500">
               {t("products.shelf")} {row.original.shelfLocation}
             </div>
           )}
@@ -266,7 +266,7 @@ export function ProductsTable({
         <span className="inline-flex items-baseline gap-1">
           <PriceDisplay value={row.original.buyPrice} currency={currency} size="sm" />
           {row.original.saleType === "weight" && (
-            <span className="text-xs text-slate-400">{t("weight.perKgSuffix")}</span>
+            <span className="text-xs text-slate-500">{t("weight.perKgSuffix")}</span>
           )}
         </span>
       ),
@@ -278,7 +278,7 @@ export function ProductsTable({
         <span className="inline-flex items-baseline gap-1">
           <PriceDisplay value={row.original.sellPrice} currency={currency} size="sm" emphasis />
           {row.original.saleType === "weight" && (
-            <span className="text-xs text-slate-400">{t("weight.perKgSuffix")}</span>
+            <span className="text-xs text-slate-500">{t("weight.perKgSuffix")}</span>
           )}
         </span>
       ),

@@ -247,7 +247,7 @@ export function ExpensesWorkspace() {
           <span className="text-sm text-slate-700">
             {row.original.payee ?? "—"}
             {row.original.note && (
-              <span className="block text-[10px] text-slate-400">
+              <span className="block text-[10px] text-slate-500">
                 {row.original.note}
               </span>
             )}
@@ -357,7 +357,7 @@ export function ExpensesWorkspace() {
             {t("expenses.byCategory")}
           </p>
           {byCategory.length === 0 ? (
-            <p className="text-xs text-slate-400">—</p>
+            <p className="text-xs text-slate-500">—</p>
           ) : (
             <ul className="space-y-1">
               {byCategory.slice(0, 5).map(([cat, total]) => (

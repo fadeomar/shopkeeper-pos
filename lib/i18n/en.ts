@@ -100,6 +100,7 @@ export const en: TranslationDict = {
     previous: "Previous",
     next: "Next",
     last: "Last",
+    actionsColumn: "Actions",
     paginationNav: "Pagination",
   },
   searchableSelect: {
