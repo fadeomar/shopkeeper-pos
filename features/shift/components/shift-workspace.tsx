@@ -193,7 +193,7 @@ export function ShiftWorkspace() {
           <span className="whitespace-nowrap text-slate-700">
             {formatDateTime(row.original.openedAt)}
             {row.original.cancelledAt && (
-              <span className="block whitespace-normal text-[11px] font-medium text-slate-700">
+              <span className="block whitespace-normal text-[11px] font-medium text-warning">
                 {t("shift.statusCancelled")}
                 {row.original.cancelledReason ? `: ${row.original.cancelledReason}` : ""}
               </span>

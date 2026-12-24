@@ -22,9 +22,9 @@ export const colors = {
     primarySoft: "#DCFCE7",
   },
   states: {
-    success: "#059669",
+    success: "#047857",
     successSoft: "#D1FAE5",
-    warning: "#D97706",
+    warning: "#92400E",
     warningSoft: "#FED7AA",
     danger: "#DC2626",
     dangerSoft: "#FEE2E2",

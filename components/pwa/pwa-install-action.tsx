@@ -47,7 +47,7 @@ export function PwaInstallAction({ compact = false, className }: PwaInstallActio
     return (
       <span
         className={clsx(
-          "inline-flex items-center gap-1.5 rounded-full bg-success/15 text-success",
+          "inline-flex items-center gap-1.5 rounded-full bg-success-soft text-success",
           compact
             ? "px-2.5 py-0.5 text-xs font-medium"
             : "px-3 py-1.5 text-sm font-semibold",

@@ -418,7 +418,7 @@ export function ServiceWorkerRegister() {
       <span
         className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
           online
-            ? "bg-success/15 text-success"
+            ? "bg-success-soft text-success"
             : "bg-danger/15 text-danger"
         }`}
       >

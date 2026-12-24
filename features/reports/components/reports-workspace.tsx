@@ -581,7 +581,7 @@ export function ReportsWorkspace() {
         />
       </ReportGroup>
       {drawerNegative && (
-        <div role="alert" className="rounded-xl bg-warning-soft border border-warning/20 px-4 py-3 text-sm text-slate-900">
+        <div role="alert" className="rounded-xl bg-warning-soft border border-warning/20 px-4 py-3 text-sm text-warning">
           {t("reports.negativeDrawerWarning", { amount: formatCurrency(reconciliation.expectedDrawer, currency) })}
         </div>
       )}
@@ -656,7 +656,7 @@ export function ReportsWorkspace() {
       {dailyBreakdown.length > 1 && (
         <section>
           <ReportPanel title={t("reports.dailyBreakdownTitle")}>
-            <div className="overflow-x-auto">
+            <div role="region" aria-label={t("reports.dailyBreakdownTitle")} tabIndex={0} className="overflow-x-auto focus-visible:ring-2 focus-visible:ring-brand">
               <table className="w-full min-w-[30rem] text-sm">
                 <thead>
                   <tr className="text-xs text-slate-500">
@@ -689,7 +689,7 @@ export function ReportsWorkspace() {
       <section>
         <ReportPanel title={t("reports.movementTitle")}>
           <p className="mb-3 text-xs text-slate-500">{t("reports.movementHelper")}</p>
-          <div className="overflow-x-auto">
+          <div role="region" aria-label={t("reports.movementTitle")} tabIndex={0} className="overflow-x-auto focus-visible:ring-2 focus-visible:ring-brand">
             <table className="w-full min-w-[32rem] text-sm">
               <thead>
                 <tr className="text-xs text-slate-500">
@@ -760,7 +760,7 @@ export function ReportsWorkspace() {
               </span>
             </div>
             {drawerNegative && (
-              <p role="alert" className="text-xs font-semibold text-slate-900">
+              <p role="alert" className="text-xs font-semibold text-warning">
                 {t("reports.negativeDrawerWarning", { amount: formatCurrency(reconciliation.expectedDrawer, currency) })}
               </p>
             )}

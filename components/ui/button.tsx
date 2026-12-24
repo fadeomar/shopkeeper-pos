@@ -37,7 +37,7 @@ export function Button({
         variant === 'secondary' && 'bg-surface-soft text-fg-secondary hover:bg-surface-muted active:bg-surface-muted',
         variant === 'outline' && 'border border-border-default bg-surface text-fg-secondary hover:bg-surface-soft hover:border-border-strong',
         variant === 'danger' && 'bg-danger-soft text-danger hover:bg-danger-soft/80 active:bg-danger-soft/60',
-        variant === 'success' && 'bg-success text-fg-inverse hover:bg-success/90 active:bg-success/80',
+        variant === 'success' && 'bg-success text-fg-inverse hover:bg-success/95 active:bg-success/90',
         variant === 'warning' && 'bg-warning-soft text-warning hover:bg-warning-soft/80 active:bg-warning-soft/60',
         variant === 'soft' && 'bg-brand-soft text-brand hover:bg-brand-soft/80 active:bg-brand-soft/60',
         variant === 'ghost' && 'bg-transparent border border-border-default text-fg-muted hover:bg-surface-soft hover:border-border-strong',

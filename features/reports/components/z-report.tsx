@@ -379,7 +379,7 @@ export function ZReport() {
         </div>
 
         {result.drawer.expectedDrawer < -MONEY_EPSILON && (
-          <div role="alert" className="rounded-xl bg-warning-soft border border-warning/20 px-4 py-3 text-sm text-slate-900">
+          <div role="alert" className="rounded-xl bg-warning-soft border border-warning/20 px-4 py-3 text-sm text-warning">
             {t("reports.negativeDrawerWarning", { amount: formatCurrency(result.drawer.expectedDrawer, currency) })}
           </div>
         )}
