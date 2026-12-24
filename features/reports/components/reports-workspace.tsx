@@ -581,7 +581,7 @@ export function ReportsWorkspace() {
         />
       </ReportGroup>
       {drawerNegative && (
-        <div role="alert" className="rounded-xl bg-warning-soft border border-warning/20 px-4 py-3 text-sm text-warning">
+        <div role="alert" className="rounded-xl bg-warning-soft border border-warning/20 px-4 py-3 text-sm text-slate-900">
           {t("reports.negativeDrawerWarning", { amount: formatCurrency(reconciliation.expectedDrawer, currency) })}
         </div>
       )}
@@ -625,14 +625,14 @@ export function ReportsWorkspace() {
       <ReportGroup title={t("reports.groupBalances")} note={t("reports.outstandingHelper")}>
         <StatCard
           filled
-          tone="warning"
+          tone="neutral"
           label={t("reports.outstandingCustomers")}
           value={formatCurrency(outstanding.customers, currency)}
           href="/customers"
         />
         <StatCard
           filled
-          tone="warning"
+          tone="neutral"
           label={t("reports.outstandingSuppliers")}
           value={formatCurrency(outstanding.suppliers, currency)}
           href="/suppliers"
@@ -760,7 +760,7 @@ export function ReportsWorkspace() {
               </span>
             </div>
             {drawerNegative && (
-              <p role="alert" className="text-xs font-semibold text-warning">
+              <p role="alert" className="text-xs font-semibold text-slate-900">
                 {t("reports.negativeDrawerWarning", { amount: formatCurrency(reconciliation.expectedDrawer, currency) })}
               </p>
             )}

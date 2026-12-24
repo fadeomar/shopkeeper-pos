@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppErrorCode } from '@/lib/errors/app-error';
 import { db } from '@/lib/db/schema';
+import { setActiveUid } from '@/lib/services/account-data-service';
 import { getSyncQueueId } from '@/lib/services/sync-queue-service';
 import { resetTestDb, seedSettings } from '@/tests/helpers/db';
 import { buildPeriodReport } from '@/features/reports/utils/period-report';
@@ -52,6 +53,17 @@ describe('opening and cancelling shifts (QA fixes)', () => {
     );
     const next = await openShift({ openingCash: 0, cashierName: 'Sara' });
     expect(next.id).not.toBe(shift.id);
+  });
+
+  it('records who cancelled, not who opened the shift', async () => {
+    const shift = await openShift({ openingCash: 0, cashierName: 'Cashier A' });
+    setActiveUid('manager-1');
+    await db.authCache.put({ uid: 'manager-1', email: 'manager@example.test', name: 'Manager B', role: 'owner', isActive: true, createdAt: new Date().toISOString(), cachedAt: new Date().toISOString() });
+    const cancelled = await cancelEmptyShift({ shiftId: shift.id, reason: 'mistake' });
+    expect(cancelled.openedByCashierName).toBe('Cashier A');
+    expect(cancelled.cancelledByName).toBe('Manager B');
+    expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ actorName: 'Manager B' }));
+    localStorage.clear();
   });
 
   it('requires a reason, the permission, and refuses a second cancellation', async () => {

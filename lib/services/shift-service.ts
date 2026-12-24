@@ -11,6 +11,7 @@ import { logAudit } from '@/lib/services/audit-service';
 import type { Bill, CashMovement, CustomerPayment, Expense, Purchase, Shift, SupplierPayment } from '@/types/domain';
 import { assertSubscriptionCanWrite } from '@/lib/services/subscription-service';
 import { assertPermission } from '@/lib/services/permission-service';
+import { getActiveUid } from '@/lib/services/account-data-service';
 
 function requestSync(): void {
   if (typeof window !== 'undefined') {
@@ -350,6 +351,11 @@ export async function cancelEmptyShift(input: { shiftId: string; reason: string 
   const reason = input.reason?.trim();
   if (!reason) throw new AppError(AppErrorCode.SHIFT_CANCEL_REASON_REQUIRED);
 
+  // Who is cancelling, which may not be who opened the shift. Read before the
+  // transaction: authCache is outside its scope.
+  const actorUid = getActiveUid();
+  const actorName = actorUid ? (await db.authCache.get(actorUid))?.name : undefined;
+
   const cancelled = await db.transaction(
     'rw',
     [db.shifts, db.bills, db.purchases, db.supplierPayments, db.customerPayments, db.cashMovements, db.expenses, db.syncQueue],
@@ -378,7 +384,7 @@ export async function cancelEmptyShift(input: { shiftId: string; reason: string 
         cashDifference: 0,
         cancelledAt: now,
         cancelledReason: reason,
-        cancelledByName: shift.openedByCashierName,
+        cancelledByName: actorName,
         syncStatus: 'pending',
         lastSyncError: undefined,
       };
@@ -396,6 +402,7 @@ export async function cancelEmptyShift(input: { shiftId: string; reason: string 
     action: 'shift_cancel',
     entityId: cancelled.id,
     entityLabel: cancelled.openedByCashierName,
+    actorName,
     summary: `cancelled empty shift opened ${cancelled.openedAt} (opening cash ${cancelled.openingCash})`,
     reason,
     shiftId: cancelled.id,

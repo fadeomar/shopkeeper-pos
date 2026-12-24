@@ -16,16 +16,16 @@ export function shiftReference(shift: Pick<Shift, "openedAt" | "openedByCashierN
  * Maps a stored shiftId to a readable label for tables, so people see
  * "24 Dec, 09:10 · Sara" instead of an internal id. The id stays on the record
  * (relations, filters and exports are unchanged). A shift that has not synced
- * to this device yet shows a dash.
+ * to this device yet shows a hyphen.
  */
 export function useShiftLabels(): (shiftId: string | undefined) => string {
   const shifts = useLiveQuery(() => db.shifts.toArray(), [], [] as Shift[]);
   const byId = useMemo(() => new Map(shifts.map((s) => [s.id, s])), [shifts]);
   return useCallback(
     (shiftId) => {
-      if (!shiftId) return "—";
+      if (!shiftId) return "-";
       const shift = byId.get(shiftId);
-      return shift ? shiftReference(shift) : "—";
+      return shift ? shiftReference(shift) : "-";
     },
     [byId],
   );

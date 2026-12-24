@@ -1,6 +1,6 @@
-# Financial integrity audit: status report (DRAFT, not ready to merge)
+# Financial integrity audit: status report (awaiting final approval, not merged)
 
-Branch: `fix/financial-integrity-inventory-customer-workflows` (Draft PR 36)
+Branch: `fix/financial-integrity-inventory-customer-workflows` (PR 36)
 Baseline: `origin/main` at `3b26462` (merge of PR #35). Nothing here is deployed, approved or merged.
 
 Only what was actually done or checked is recorded. "Not done" means no work was done.
@@ -69,6 +69,19 @@ screen was open.
 | 10 | Reports layout | Cards are grouped under headings: Sales and profit (gross sales, discounts and returns, net sales, total sales incl. tax, cost of goods sold, gross profit, operating expenses, net operating profit, margin, invoices); Money received and drawer cash; Purchases and supplier payments; Outstanding balances now. The duplicate "gross profit before expenses" and "net profit after expenses" cards were removed (same figures as gross profit and net operating profit). Existing components and tokens only. |
 | 11 | Return receipt | Receipt (screen, print and shared text) keeps the original total, returned value and net total, and adds: paid at sale, refunded to customer, debt reduced (credit part, if any), net paid. Derived from the return events; the invoice snapshot is not changed. |
 
+### Follow-up check of these fixes (24 December)
+- A cancelled shift now records the person who cancelled it (`cancelledByName` and the audit `actorName`). It recorded the person who opened it.
+- Arabic reversal wording now uses "إلغاء" for the expense status, the CSV column and the error messages too.
+- The new negative-drawer warnings and the "Cancelled" line use dark text, and the two new balance cards use the neutral tone. The warning colour is below WCAG 2.2 AA contrast as small text.
+- Shift labels show "-" when a shift is not on the device.
+
+## Known limits of shift cancellation
+- "Empty" means empty on this device. If a second device recorded against the same open shift and has not synced, the shift can still be cancelled. Those records stay and are counted by their date, but the shift's opening cash drops out of the expected drawer.
+- A mistaken shift that has already been closed cannot be cancelled from the screen.
+
+## Accessibility: known failure in existing screens
+The app-wide status tokens do not all meet WCAG 2.2 AA (4.5:1) as small text on white: `--color-warning` #D97706 is about 3.2:1 and `--color-success` #059669 about 3.8:1. This predates this branch (the tokens are unchanged here) and affects screens across the app.
+
 ## Upgrade and backward compatibility (final QA stretch)
 - **No schema or rules change.** The Dexie version is still 18 (asserted by a test). Every new field is optional: shifts gain `cancelledAt`, `cancelledReason`, `cancelledByName`; earlier stretches added opening balances, `returnEvents`, `reversalOf`, `electronicChannel`. Cloud documents use the existing generic rule (emulator tests cover the new shift fields).
 - **Evidence:** `tests/integration/services/upgrade-compat.integration.test.ts` writes records in the exact shape the production build writes (customer and supplier with no opening fields, an open shift, a credit bill returned before events existed, a cash expense, a waiting sync job) straight into IndexedDB with no migration step, then uses them through this build. Balances are unchanged, the legacy return becomes one event with unchanged FIFO profit, the old shift closes and is protected from cancellation, and a legacy expense can be reversed once with the original and the waiting sync job untouched.
@@ -95,11 +108,11 @@ No human or automated review had been left on PR #36, so a high-effort review of
 | Command | Result |
 |---|---|
 | `npm run typecheck` | passed |
-| `npm test` | passed: 264 unit, 208 integration, 56 component |
+| `npm test` | passed: 264 unit, 209 integration, 56 component |
 | `npm run verify` | passed (typecheck, rules smoke check, accounting smoke check) |
 | `npm run build` | passed |
-| `npm run test:e2e` desktop-chrome and mobile-chrome, one run (installed Chrome) | 36 passed, 0 failed, 18 skipped (desktop-only tests are skipped on mobile). Includes the new shift-confirmation and shift-cancel tests. |
-| `npm run test:rules` | passed with the Firestore emulator (JDK 21 installed with approval): 30 tests, 15 existing plus 15 new for opening balances, signed expense reversals, return events and cancelled shifts (owner allowed; another signed-in user and an unauthenticated client denied). `firestore.rules` is unchanged. |
+| `npm run test:e2e` desktop-chrome and mobile-chrome, one run (installed Chrome) | 36 passed, 0 failed, 18 skipped (desktop-only tests are skipped on mobile). Includes the new shift-confirmation and shift-cancel tests. Re-run on 24 December after the follow-up changes, same result. |
+| `npm run test:rules` | passed with the Firestore emulator (JDK 21 installed with approval): 30 tests, 15 existing plus 15 new for opening balances, signed expense reversals, return events and cancelled shifts (owner allowed; another signed-in user and an unauthenticated client denied). `firestore.rules` is unchanged. Not re-run on 24 December (rules and rules tests unchanged). |
 
 ## Deployment and rollback
 No schema version change, no migration, no Firestore rules change.
