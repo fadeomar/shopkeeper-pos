@@ -4,7 +4,9 @@ import { useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import type { ColumnDef } from "@tanstack/react-table";
 import { settingsRepo } from "@/lib/db/repositories";
-import { listExpenses, recordExpense } from "@/lib/services/expense-service";
+import { listExpenses, recordExpense, reverseExpense } from "@/lib/services/expense-service";
+import { signedExpenseAmount } from "@/lib/utils/expense-amount";
+import { usePermissions } from "@/lib/hooks/use-permissions";
 import type {
   Expense,
   ExpenseCategory,
@@ -26,15 +28,18 @@ import { useLocale } from "@/components/providers/locale-context";
 import { formatCurrency, roundMoney } from "@/lib/utils/money";
 import { downloadCSV } from "@/lib/utils/export-csv";
 import { blurInputOnEnter } from "@/lib/utils/dismiss-on-enter";
-import { formatDateTime, localDateKey } from "@/lib/utils/date";
+import { formatDateTime, localDateKey, parseDateKeyLocal } from "@/lib/utils/date";
+import { filterExpenseList, summarizeExpenseList } from "@/features/expenses/utils/expense-filters";
 import { RecordSyncBadge } from "@/components/sync/record-sync-badge";
 import { getServiceErrorMessage } from "@/lib/errors/get-error-message";
+import { useShiftLabels } from "@/lib/hooks/use-shift-labels";
 
 const CATEGORIES: ExpenseCategory[] = [
   "rent",
   "utilities",
   "internet",
   "salaries",
+  "meals",
   "packaging",
   "delivery",
   "maintenance",
@@ -57,11 +62,11 @@ function methodKey(m: ExpensePaymentMethod): string {
   return `expenses.method${m.charAt(0).toUpperCase()}${m.slice(1)}`;
 }
 
-function currentMonthRange(): { from: string; to: string } {
+function currentMonthRange(): { from: Date; to: Date } {
   const now = new Date();
   const first = new Date(now.getFullYear(), now.getMonth(), 1);
   const last = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-  return { from: first.toISOString(), to: last.toISOString() };
+  return { from: first, to: last };
 }
 
 export function ExpensesWorkspace() {
@@ -71,6 +76,7 @@ export function ExpensesWorkspace() {
   const settings = useLiveQuery(() => settingsRepo.get(), []);
 
   const expenses = useLiveQuery(() => listExpenses({}), [], [] as Expense[]);
+  const shiftLabel = useShiftLabels();
   const currency = settings?.currency ?? "ILS";
 
   const [open, setOpen] = useState(false);
@@ -87,36 +93,46 @@ export function ExpensesWorkspace() {
   const [note, setNote] = useState("");
   const [expenseDate, setExpenseDate] = useState(() => localDateKey());
   const [saving, setSaving] = useState(false);
+  const { canVoid } = usePermissions();
+  const [reverseTarget, setReverseTarget] = useState<Expense | null>(null);
+  const [reverseReason, setReverseReason] = useState("");
+  const [reversing, setReversing] = useState(false);
 
-  const filteredExpenses = useMemo(() => {
-    const q = filterSearch.trim().toLowerCase();
-    return expenses.filter((e) => {
-      const date = e.expenseDate || e.createdAt.slice(0, 10);
-      if (filterFrom && date < filterFrom) return false;
-      if (filterTo && date > filterTo) return false;
-      if (categoryFilter !== "all" && e.category !== categoryFilter) return false;
-      if (methodFilter !== "all" && e.paymentMethod !== methodFilter) return false;
-      if (q) {
-        const haystack = [e.payee, e.note, e.category, e.paymentMethod].filter(Boolean).join(" ").toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [expenses, categoryFilter, methodFilter, filterFrom, filterTo, filterSearch]);
+  const [beneficiaryFilter, setBeneficiaryFilter] = useState("");
+  const filteredExpenses = useMemo(
+    () =>
+      filterExpenseList(expenses, {
+        category: categoryFilter,
+        method: methodFilter,
+        from: filterFrom,
+        to: filterTo,
+        search: filterSearch,
+        beneficiary: beneficiaryFilter || undefined,
+      }),
+    [expenses, categoryFilter, methodFilter, filterFrom, filterTo, filterSearch, beneficiaryFilter],
+  );
+  // Totals are computed over the whole filtered set, never the visible page.
+  const filteredSummary = useMemo(() => summarizeExpenseList(filteredExpenses), [filteredExpenses]);
+
+  // Originals that already have a reversal row (never edited, only flagged here).
+  const reversedIds = useMemo(
+    () => new Set(expenses.filter((e) => e.reversalOf).map((e) => e.reversalOf as string)),
+    [expenses],
+  );
 
   const { monthTotal, cashTotal, byCategory } = useMemo(() => {
     const { from, to } = currentMonthRange();
     const month = expenses.filter((e) => {
-      const date = e.expenseDate ? `${e.expenseDate}T00:00:00.000Z` : e.createdAt;
-      return date >= from && date < to;
+      const date = (parseDateKeyLocal(e.expenseDate) ?? new Date(e.createdAt)).getTime();
+      return date >= from.getTime() && date < to.getTime();
     });
-    const total = month.reduce((sum, e) => sum + e.amount, 0);
+    const total = month.reduce((sum, e) => sum + signedExpenseAmount(e), 0);
     const cash = month
       .filter((e) => e.paymentMethod === "cash")
-      .reduce((sum, e) => sum + e.amount, 0);
+      .reduce((sum, e) => sum + signedExpenseAmount(e), 0);
     const by = new Map<ExpenseCategory, number>();
     for (const e of month)
-      by.set(e.category, (by.get(e.category) ?? 0) + e.amount);
+      by.set(e.category, (by.get(e.category) ?? 0) + signedExpenseAmount(e));
     return {
       monthTotal: roundMoney(total),
       cashTotal: roundMoney(cash),
@@ -159,6 +175,31 @@ export function ExpensesWorkspace() {
     }
   }
 
+  async function handleReverse() {
+    if (!reverseTarget) return;
+    if (!reverseReason.trim()) {
+      push(t("expenses.reverseReasonRequired"), "error");
+      return;
+    }
+    setReversing(true);
+    try {
+      await reverseExpense({ expenseId: reverseTarget.id, reason: reverseReason });
+      push(t("expenses.reversedToast"));
+      setReverseTarget(null);
+      setReverseReason("");
+    } catch (error) {
+      push(getServiceErrorMessage(error, t, t("expenses.reverseFailed")), "error");
+    } finally {
+      setReversing(false);
+    }
+  }
+
+  function expenseStatus(row: Expense): string {
+    if (row.reversalOf) return t("expenses.statusReversal");
+    if (reversedIds.has(row.id)) return t("expenses.statusReversed");
+    return t("expenses.statusActive");
+  }
+
   function exportExpensesCsv() {
     const stamp = new Date().toISOString().slice(0, 10);
     downloadCSV(
@@ -168,9 +209,11 @@ export function ExpensesWorkspace() {
         { header: t("expenses.colCategory"), value: (row) => t(categoryKey(row.category)) },
         { header: t("expenses.colPayee"), value: (row) => row.payee ?? "" },
         { header: t("expenses.note"), value: (row) => row.note ?? "" },
-        { header: t("expenses.colAmount"), value: (row) => row.amount },
+        { header: t("expenses.colAmount"), value: (row) => signedExpenseAmount(row) },
+        { header: t("expenses.colStatus"), value: (row) => expenseStatus(row) },
+        { header: t("expenses.reversalOfRef"), value: (row) => row.reversalOf ?? "" },
         { header: t("expenses.colMethod"), value: (row) => t(methodKey(row.paymentMethod)) },
-        { header: t("expenses.colShift"), value: (row) => row.shiftId ?? "" },
+        { header: t("expenses.colShift"), value: (row) => (row.shiftId ? shiftLabel(row.shiftId) : "") },
         { header: t("sync.status"), value: (row) => row.syncStatus ?? "synced" },
       ],
       `asas-expenses-${stamp}.csv`,
@@ -204,7 +247,7 @@ export function ExpensesWorkspace() {
           <span className="text-sm text-slate-700">
             {row.original.payee ?? "—"}
             {row.original.note && (
-              <span className="block text-[10px] text-slate-400">
+              <span className="block text-[10px] text-slate-500">
                 {row.original.note}
               </span>
             )}
@@ -216,7 +259,7 @@ export function ExpensesWorkspace() {
         header: t("expenses.colAmount"),
         cell: ({ row }) => (
           <span className="font-semibold tabular-nums text-slate-800" dir="ltr">
-            {formatCurrency(row.original.amount, currency)}
+            {formatCurrency(signedExpenseAmount(row.original), currency)}
           </span>
         ),
       },
@@ -233,18 +276,48 @@ export function ExpensesWorkspace() {
         accessorKey: "shiftId",
         header: t("expenses.colShift"),
         cell: ({ row }) => (
-          <span className="font-mono text-[10px] text-slate-400">
-            {row.original.shiftId ?? "—"}
+          <span className="whitespace-nowrap text-xs text-slate-600">
+            {shiftLabel(row.original.shiftId)}
           </span>
         ),
+      },
+      {
+        id: "status",
+        header: t("expenses.colStatus"),
+        cell: ({ row }) => {
+          const reversal = Boolean(row.original.reversalOf);
+          const reversed = reversedIds.has(row.original.id);
+          if (!reversal && !reversed) return null;
+          return (
+            <span className="inline-flex items-center rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">
+              {expenseStatus(row.original)}
+            </span>
+          );
+        },
       },
       {
         accessorKey: "syncStatus",
         header: t("sync.status"),
         cell: ({ row }) => <RecordSyncBadge status={row.original.syncStatus} />,
       },
+      {
+        id: "actions",
+        header: "",
+        enableSorting: false,
+        cell: ({ row }) =>
+          canVoid && !row.original.reversalOf && !reversedIds.has(row.original.id) ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => setReverseTarget(row.original)}
+            >
+              {t("expenses.reverse")}
+            </Button>
+          ) : null,
+      },
     ],
-    [t, currency],
+    [t, currency, canVoid, reversedIds, shiftLabel],
   );
 
   return (
@@ -284,7 +357,7 @@ export function ExpensesWorkspace() {
             {t("expenses.byCategory")}
           </p>
           {byCategory.length === 0 ? (
-            <p className="text-xs text-slate-400">—</p>
+            <p className="text-xs text-slate-500">—</p>
           ) : (
             <ul className="space-y-1">
               {byCategory.slice(0, 5).map(([cat, total]) => (
@@ -353,12 +426,68 @@ export function ExpensesWorkspace() {
               setFilterFrom("");
               setFilterTo("");
               setFilterSearch("");
+              setBeneficiaryFilter("");
             }}
           >
             {t("expenses.resetFilters")}
           </Button>
         </div>
       </Card>
+
+      {expenses.length > 0 && (
+        <Card className="text-sm">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-xs font-medium text-slate-500">{t("expenses.filteredTotal")}</p>
+            <p className="font-bold tabular-nums text-slate-900" dir="ltr">
+              {formatCurrency(filteredSummary.total, currency)}
+              <span className="ms-2 text-xs font-medium text-slate-500">
+                {filteredSummary.count} {t("reports.entries")}
+              </span>
+            </p>
+          </div>
+          {beneficiaryFilter ? (
+            <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+              <span className="text-slate-600">
+                {t("expenses.beneficiaryActive")} <strong>{beneficiaryFilter}</strong>
+              </span>
+              <Button type="button" variant="ghost" onClick={() => setBeneficiaryFilter("")}>
+                {t("expenses.clearBeneficiary")}
+              </Button>
+            </div>
+          ) : null}
+          {filteredSummary.byBeneficiary.length > 0 || filteredSummary.unassigned.count > 0 ? (
+            <div className="mt-3">
+              <p className="mb-1 text-xs font-medium text-slate-500">{t("expenses.byBeneficiary")}</p>
+              <ul className="space-y-1">
+                {filteredSummary.byBeneficiary.slice(0, 12).map((row) => (
+                  <li key={row.key} className="flex items-center justify-between gap-3 text-xs">
+                    <button
+                      type="button"
+                      className="truncate text-start font-medium text-brand hover:underline"
+                      onClick={() => setBeneficiaryFilter(row.key)}
+                    >
+                      {row.name}
+                    </button>
+                    <span className="shrink-0 tabular-nums text-slate-800" dir="ltr">
+                      {formatCurrency(row.total, currency)}
+                      <span className="ms-2 text-slate-500">×{row.count}</span>
+                    </span>
+                  </li>
+                ))}
+                {filteredSummary.unassigned.count > 0 ? (
+                  <li className="flex items-center justify-between gap-3 text-xs text-slate-500">
+                    <span>{t("expenses.noBeneficiary")}</span>
+                    <span className="tabular-nums" dir="ltr">
+                      {formatCurrency(filteredSummary.unassigned.total, currency)}
+                      <span className="ms-2">×{filteredSummary.unassigned.count}</span>
+                    </span>
+                  </li>
+                ) : null}
+              </ul>
+            </div>
+          ) : null}
+        </Card>
+      )}
 
       {expenses.length === 0 ? (
         <EmptyState
@@ -468,6 +597,50 @@ export function ExpensesWorkspace() {
             />
           </label>
         </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(reverseTarget)}
+        onClose={() => (reversing ? undefined : setReverseTarget(null))}
+        title={t("expenses.reverseTitle")}
+        description={
+          reverseTarget
+            ? t("expenses.reverseDesc", {
+                amount: formatCurrency(reverseTarget.amount, currency),
+                payee: reverseTarget.payee || t(categoryKey(reverseTarget.category)),
+              })
+            : ""
+        }
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setReverseTarget(null)}
+              disabled={reversing}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={handleReverse}
+              disabled={reversing || !reverseReason.trim()}
+              loading={reversing}
+            >
+              {t("expenses.reverseConfirm")}
+            </Button>
+          </>
+        }
+      >
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-medium text-slate-700">{t("expenses.reverseReason")}</span>
+          <Input
+            value={reverseReason}
+            onChange={(e) => setReverseReason(e.target.value)}
+            placeholder={t("expenses.reverseReasonPlaceholder")}
+          />
+        </label>
       </Modal>
     </PageShell>
   );

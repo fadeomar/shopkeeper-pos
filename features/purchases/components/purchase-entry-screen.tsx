@@ -15,6 +15,7 @@ import {
   supplierRepo,
 } from "@/lib/db/repositories";
 import { normalizePhone } from "@/lib/utils/customer-key";
+import { fromPaymentChoice, toPaymentChoice, type PaymentChoice } from "@/lib/utils/payment-channel";
 import {
   purchaseFormSchema,
   type PurchaseFormSchema,
@@ -402,6 +403,7 @@ export function PurchaseEntryScreen() {
   const watchedInvoiceDate = form.watch("invoiceDate");
   const watchedPaymentDueDate = form.watch("paymentDueDate");
   const watchedPaymentMethod = form.watch("paymentMethod");
+  const watchedElectronicChannel = form.watch("electronicChannel");
   const watchedDiscountAmount = Number(form.watch("discountAmount") || 0);
   const watchedTaxAmount = Number(form.watch("taxAmount") || 0);
   const watchedPaidAmount = Number(form.watch("paidAmount") || 0);
@@ -679,27 +681,24 @@ export function PurchaseEntryScreen() {
   const enableCash = settings?.enableCash !== false;
   const enableCard = settings?.enableCard !== false;
   const enableCredit = settings?.enableCredit !== false;
-  const availablePaymentMethods = useMemo<
-    PurchaseFormSchema["paymentMethod"][]
-  >(() => {
-    const methods: PurchaseFormSchema["paymentMethod"][] = [];
+  const availablePaymentMethods = useMemo<PaymentChoice[]>(() => {
+    const methods: PaymentChoice[] = [];
     if (enableCash) methods.push("cash");
     if (enableCard) methods.push("card");
+    // Suppliers are very often paid by bank transfer; always offer it.
+    methods.push("bank");
     if (enableCredit) methods.push("credit");
-    return methods.length ? methods : ["cash"];
+    return methods;
   }, [enableCash, enableCard, enableCredit]);
 
   useEffect(() => {
-    if (
-      !availablePaymentMethods.includes(
-        watchedPaymentMethod as PurchaseFormSchema["paymentMethod"],
-      )
-    ) {
-      form.setValue("paymentMethod", availablePaymentMethods[0], {
-        shouldDirty: false,
-      });
+    const choice = toPaymentChoice(watchedPaymentMethod, watchedElectronicChannel);
+    if (!availablePaymentMethods.includes(choice)) {
+      const next = fromPaymentChoice(availablePaymentMethods[0]);
+      form.setValue("paymentMethod", next.paymentMethod, { shouldDirty: false });
+      form.setValue("electronicChannel", next.electronicChannel, { shouldDirty: false });
     }
-  }, [availablePaymentMethods, watchedPaymentMethod, form]);
+  }, [availablePaymentMethods, watchedPaymentMethod, watchedElectronicChannel, form]);
 
   // Only "exclusive" shows a manual tax field (added on top). "none"/"inclusive"
   // hide it and force 0 — matches billing and avoids double-counting inclusive.
@@ -718,7 +717,7 @@ export function PurchaseEntryScreen() {
   const requireShift = settings?.requireShift === true;
   const cashAffectsDrawer =
     watchedPaymentMethod === "cash" ||
-    (watchedPaymentMethod === "credit" && actualPaidAmount > 0);
+    (watchedPaymentMethod === "credit" && actualPaidAmount > 0 && watchedElectronicChannel !== "bank");
   const shiftBlocked = requireShift && cashAffectsDrawer && activeShift === null;
   const canFinalize =
     draftItems.length > 0 &&
@@ -1079,7 +1078,7 @@ export function PurchaseEntryScreen() {
                 className="w-[120px]"
                 fullWidth={false}
               />
-              <span className="text-xs text-slate-400">{t("weight.kgUnit")}</span>
+              <span className="text-xs text-slate-500">{t("weight.kgUnit")}</span>
             </div>
           );
         }
@@ -1111,10 +1110,10 @@ export function PurchaseEntryScreen() {
               fullWidth={false}
             />
             {item.saleType === "weight" && (
-              <span className="text-xs text-slate-400">{t("weight.perKgSuffix")}</span>
+              <span className="text-xs text-slate-500">{t("weight.perKgSuffix")}</span>
             )}
             {item.saleType === "multi_unit" && item.purchaseUnitName && (
-              <span className="text-xs text-slate-400">/ {item.purchaseUnitName}</span>
+              <span className="text-xs text-slate-500">/ {item.purchaseUnitName}</span>
             )}
           </div>
         );
@@ -1206,7 +1205,7 @@ export function PurchaseEntryScreen() {
                   className="w-[120px]"
                   fullWidth={false}
                 />
-                <span className="text-xs text-slate-400">{t("weight.kgUnit")}</span>
+                <span className="text-xs text-slate-500">{t("weight.kgUnit")}</span>
               </div>
             ) : selectedProductForLine?.saleType === "multi_unit" ? (
               <div className="flex items-center gap-1">
@@ -1355,7 +1354,7 @@ export function PurchaseEntryScreen() {
                         type="button"
                         onClick={() => removeLine(purchaseLineKey(item))}
                         aria-label={t("common.remove")}
-                        className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-danger-soft hover:text-danger transition-colors"
+                        className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-danger-soft hover:text-danger transition-colors"
                       >
                         <X size={16} aria-hidden />
                       </button>
@@ -1474,7 +1473,7 @@ export function PurchaseEntryScreen() {
                       <Store
                         size={15}
                         aria-hidden
-                        className="shrink-0 text-slate-400"
+                        className="shrink-0 text-slate-500"
                       />
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-slate-800 truncate">
@@ -1491,7 +1490,7 @@ export function PurchaseEntryScreen() {
                         type="button"
                         onClick={() => setSupplierSheetOpen(true)}
                         aria-label={t("purchases.pickSupplier")}
-                        className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-surface-soft hover:text-slate-600 transition-colors"
+                        className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-surface-soft hover:text-slate-600 transition-colors"
                       >
                         <Search size={14} aria-hidden />
                       </button>
@@ -1507,7 +1506,7 @@ export function PurchaseEntryScreen() {
                           });
                         }}
                         aria-label={t("purchases.clearSupplier")}
-                        className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-danger-soft hover:text-danger transition-colors"
+                        className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-danger-soft hover:text-danger transition-colors"
                       >
                         <X size={14} aria-hidden />
                       </button>
@@ -1533,7 +1532,7 @@ export function PurchaseEntryScreen() {
                 <details className="group rounded-xl border border-border-default bg-surface px-3 py-2">
                   <summary className="cursor-pointer list-none text-sm font-semibold text-slate-700">
                     {t("purchases.invoiceDetails")}
-                    <span className="ms-2 text-xs font-normal text-slate-400">
+                    <span className="ms-2 text-xs font-normal text-slate-500">
                       {t("purchases.invoiceDetailsHelper")}
                     </span>
                   </summary>
@@ -1560,10 +1559,12 @@ export function PurchaseEntryScreen() {
                     {t("purchases.paymentMethod")}
                   </span>
                   <PaymentMethodControl
-                    value={watchedPaymentMethod as PurchaseFormSchema["paymentMethod"]}
-                    onChange={(v) =>
-                      form.setValue("paymentMethod", v, { shouldDirty: true })
-                    }
+                    value={toPaymentChoice(watchedPaymentMethod, watchedElectronicChannel)}
+                    onChange={(v) => {
+                      const next = fromPaymentChoice(v);
+                      form.setValue("paymentMethod", next.paymentMethod, { shouldDirty: true });
+                      form.setValue("electronicChannel", next.electronicChannel, { shouldDirty: true });
+                    }}
                     label={t("purchases.paymentMethod")}
                     available={availablePaymentMethods}
                   />
@@ -1642,6 +1643,25 @@ export function PurchaseEntryScreen() {
                         </Button>
                       )}
                     </div>
+                    {isCreditPurchase && Number(actualPaidAmount) > 0 && (
+                      <div className="mt-2 flex flex-col gap-1.5">
+                        <span className="text-xs font-medium text-slate-600">
+                          {t("common.depositPaidBy")}
+                        </span>
+                        <PaymentMethodControl
+                          value={watchedElectronicChannel === "bank" ? "bank" : "cash"}
+                          onChange={(v) =>
+                            form.setValue(
+                              "electronicChannel",
+                              v === "bank" ? "bank" : undefined,
+                              { shouldDirty: true },
+                            )
+                          }
+                          label={t("common.depositPaidBy")}
+                          available={["cash", "bank"]}
+                        />
+                      </div>
+                    )}
                   </FormField>
                 )}
 
@@ -1898,7 +1918,7 @@ export function PurchaseEntryScreen() {
             <Search
               size={15}
               aria-hidden
-              className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+              className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none"
             />
             <input
               type="text"
@@ -1908,7 +1928,7 @@ export function PurchaseEntryScreen() {
               aria-label={t("purchases.searchSuppliers")}
               className={clsx(
                 "w-full rounded-xl border border-border-default bg-surface py-2 ps-9 pe-3",
-                "text-sm text-slate-800 placeholder:text-slate-400",
+                "text-sm text-slate-800 placeholder:text-slate-500",
                 "focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-border-strong",
                 "[font-size:16px]", // prevents mobile zoom
               )}
@@ -1976,7 +1996,7 @@ export function PurchaseEntryScreen() {
                 </span>
                 {t("purchases.enterManually")}
               </span>
-              <span className="text-lg leading-none text-slate-400 transition-transform group-open:rotate-90">›</span>
+              <span className="text-lg leading-none text-slate-500 transition-transform group-open:rotate-90">›</span>
             </summary>
             <div className="mt-3 flex flex-col gap-3">
               <p className="text-xs leading-5 text-slate-500">

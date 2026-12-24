@@ -28,6 +28,7 @@ import { formatDateTime } from "@/lib/utils/date";
 import { blurInputOnEnter } from "@/lib/utils/dismiss-on-enter";
 import { getServiceErrorMessage } from "@/lib/errors/get-error-message";
 import { RecordSyncBadge } from "@/components/sync/record-sync-badge";
+import { useShiftLabels } from "@/lib/hooks/use-shift-labels";
 
 const TYPE_OPTIONS: CashMovementType[] = [
   "cash_in",
@@ -77,6 +78,7 @@ export function CashWorkspace() {
 
   const settings = useLiveQuery(() => settingsRepo.get(), []);
   const activeShift = useLiveQuery(() => getActiveShift(), []);
+  const shiftLabel = useShiftLabels();
   const movements = useLiveQuery(
     () => listCashMovements({}),
     [],
@@ -216,7 +218,7 @@ export function CashWorkspace() {
           <span className="text-xs text-slate-600">
             {row.original.reason ?? "—"}
             {row.original.referenceLabel && (
-              <span className="block text-[10px] text-slate-400">
+              <span className="block text-[10px] text-slate-500">
                 {row.original.referenceLabel}
               </span>
             )}
@@ -227,8 +229,8 @@ export function CashWorkspace() {
         accessorKey: "shiftId",
         header: t("cash.colShift"),
         cell: ({ row }) => (
-          <span className="font-mono text-[10px] text-slate-400">
-            {row.original.shiftId ?? "—"}
+          <span className="whitespace-nowrap text-xs text-slate-600">
+            {shiftLabel(row.original.shiftId)}
           </span>
         ),
       },
@@ -238,7 +240,7 @@ export function CashWorkspace() {
         cell: ({ row }) => <RecordSyncBadge status={row.original.syncStatus} />,
       },
     ],
-    [t, currency],
+    [t, currency, shiftLabel],
   );
 
   return (
@@ -302,7 +304,7 @@ export function CashWorkspace() {
               onValueChange={(v) => setShiftFilter(v ?? "all")}
               options={[
                 { value: "all", label: t("cash.allShifts") },
-                ...shiftOptions.map((id) => ({ value: id, label: id.slice(0, 8) })),
+                ...shiftOptions.map((id) => ({ value: id, label: shiftLabel(id) })),
               ]}
             />
           </label>

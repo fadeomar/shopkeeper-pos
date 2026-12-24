@@ -338,7 +338,7 @@ export default function UserDetailPage() {
   if (loading) {
     return (
       <PageShell>
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-400">
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-500">
           {t("common.loading")}
         </div>
       </PageShell>
@@ -379,7 +379,7 @@ export default function UserDetailPage() {
       accessorKey: "customerName",
       header: t("admin.colCustomer"),
       cell: ({ row }) =>
-        row.original.customerName || <span className="text-slate-300">—</span>,
+        row.original.customerName || <span className="text-slate-500">—</span>,
     },
     {
       accessorKey: "paymentMethod",
@@ -426,7 +426,7 @@ export default function UserDetailPage() {
       accessorKey: "note",
       header: t("admin.colNote"),
       cell: ({ row }) =>
-        row.original.note || <span className="text-slate-300">—</span>,
+        row.original.note || <span className="text-slate-500">—</span>,
     },
     {
       accessorKey: "amount",
@@ -452,7 +452,7 @@ export default function UserDetailPage() {
       accessorKey: "barcode",
       header: t("products.barcode"),
       cell: ({ row }) => (
-        <span className="font-mono text-xs text-slate-400">
+        <span className="font-mono text-xs text-slate-500">
           {row.original.barcode}
         </span>
       ),
@@ -514,7 +514,7 @@ export default function UserDetailPage() {
       accessorKey: "note",
       header: t("admin.colNote"),
       cell: ({ row }) =>
-        row.original.note || <span className="text-slate-300">—</span>,
+        row.original.note || <span className="text-slate-500">—</span>,
     },
     {
       accessorKey: "quantityChange",
@@ -598,7 +598,7 @@ export default function UserDetailPage() {
                   </a>
                 </p>
               )}
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-500">
                 Joined {profile.createdAt.slice(0, 10)}
               </p>
             </div>
@@ -820,7 +820,7 @@ export default function UserDetailPage() {
               />
             </div>
             {lots.length === 0 ? (
-              <p className="text-sm text-slate-400">{t("admin.noLotData")}</p>
+              <p className="text-sm text-slate-500">{t("admin.noLotData")}</p>
             ) : (
               <div className="overflow-hidden rounded-xl ring-1 ring-slate-200">
                 <table className="w-full text-xs">
@@ -879,7 +879,7 @@ export default function UserDetailPage() {
         title={
           <>
             Recent Bills{" "}
-            <span className="font-normal text-slate-400">({bills.length})</span>
+            <span className="font-normal text-slate-500">({bills.length})</span>
           </>
         }
         toolbar={
@@ -912,7 +912,7 @@ export default function UserDetailPage() {
         title={
           <>
             {t("admin.products")}{" "}
-            <span className="font-normal text-slate-400">
+            <span className="font-normal text-slate-500">
               ({products.length})
             </span>
           </>
@@ -1001,7 +1001,7 @@ function BillStatusBadge({ status }: { status: Bill["status"] }) {
 function ReadRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-xs text-slate-400">{label}</span>
+      <span className="text-xs text-slate-500">{label}</span>
       <span className="font-medium text-slate-700">{value}</span>
     </div>
   );
@@ -1066,7 +1066,7 @@ function SettingsCard({ uid, settings, onSaved }: SettingsCardProps) {
         <h2 className="text-sm font-semibold text-slate-700 mb-2">
           {t("admin.settingsHeading")}
         </h2>
-        <div className="bg-white border border-slate-200 rounded-2xl px-5 py-4 text-sm text-slate-400">
+        <div className="bg-white border border-slate-200 rounded-2xl px-5 py-4 text-sm text-slate-500">
           {t("admin.noSettingsSynced")}
         </div>
       </section>

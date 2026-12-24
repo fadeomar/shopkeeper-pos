@@ -8,7 +8,9 @@ export type BillDateFilter =
   | "week"
   | "month"
   | "custom";
-export type PaymentFilter = "all" | PaymentMethod;
+// "bank" is a bank-transfer bill: stored as paymentMethod "card" with
+// electronicChannel "bank" (see lib/utils/payment-channel.ts).
+export type PaymentFilter = "all" | PaymentMethod | "bank";
 export type BillStatusFilter = "all" | BillStatus;
 
 export interface BillFilters {
@@ -65,11 +67,16 @@ export function filterBills(bills: Bill[], filters: BillFilters) {
   const { from, to } = getDateRange(filters);
 
   return bills.filter((bill) => {
-    if (
-      filters.paymentFilter !== "all" &&
-      bill.paymentMethod !== filters.paymentFilter
-    )
-      return false;
+    if (filters.paymentFilter !== "all") {
+      const isBank = bill.paymentMethod === "card" && bill.electronicChannel === "bank";
+      if (filters.paymentFilter === "bank") {
+        if (!isBank) return false;
+      } else if (filters.paymentFilter === "card") {
+        if (bill.paymentMethod !== "card" || isBank) return false;
+      } else if (bill.paymentMethod !== filters.paymentFilter) {
+        return false;
+      }
+    }
 
     if (filters.statusFilter !== "all" && bill.status !== filters.statusFilter) {
       return false;
@@ -139,7 +146,11 @@ export function summarizeBills(bills: Bill[]) {
       summary.totalPaid +=
         netSplitField(billWithSplit, billWithSplit.cashAmount) +
         netSplitField(billWithSplit, billWithSplit.cardAmount);
-      summary.byPayment[billWithSplit.paymentMethod] += netTotal;
+      const bucket =
+        billWithSplit.paymentMethod === "card" && billWithSplit.electronicChannel === "bank"
+          ? "bank"
+          : billWithSplit.paymentMethod;
+      summary.byPayment[bucket] += netTotal;
       return summary;
     },
     {
@@ -148,8 +159,8 @@ export function summarizeBills(bills: Bill[]) {
       totalSales: 0,
       totalProfit: 0,
       totalPaid: 0,
-      byPayment: { cash: 0, card: 0, mixed: 0, credit: 0 } as Record<
-        PaymentMethod,
+      byPayment: { cash: 0, card: 0, bank: 0, mixed: 0, credit: 0 } as Record<
+        PaymentMethod | "bank",
         number
       >,
     },

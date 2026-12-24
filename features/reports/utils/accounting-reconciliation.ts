@@ -7,6 +7,8 @@ import type {
   Shift,
   SupplierPayment,
 } from '@/types/domain';
+import { refundLegs, type ReturnEventRef } from '@/lib/utils/bill-returns';
+import { signedExpenseAmount } from '@/lib/utils/expense-amount';
 import { netSplitField, normalizeBillSplit } from '@/lib/utils/bill-split';
 import { MONEY_EPSILON, roundMoney } from '@/lib/utils/money';
 
@@ -16,6 +18,13 @@ export interface CashDrawerReconciliationInput {
   customerPayments: CustomerPayment[];
   supplierPayments: SupplierPayment[];
   expenses: Expense[];
+  /**
+   * Refund events dated in the period (from bills of any date). When given,
+   * bills count at full sale value and cash refunds come from these events, so
+   * a refund reduces the drawer of the period it was paid in. Omitted: each bill
+   * is counted net of its own returns (sale-date basis).
+   */
+  returnEvents?: ReturnEventRef[];
   cashMovements: CashMovement[];
   shifts?: Shift[];
 }
@@ -147,10 +156,19 @@ export function buildCashDrawerReconciliation(
   );
 
   const salesCash = roundMoney(
-    input.bills.reduce((sum, raw) => {
-      const bill = normalizeBillSplit(raw);
-      return sum + netSplitField(bill, bill.cashAmount);
-    }, 0),
+    input.returnEvents
+      ? input.bills.reduce((sum, raw) => {
+          if (raw.status === 'voided') return sum;
+          return sum + normalizeBillSplit(raw).cashAmount;
+        }, 0) -
+          input.returnEvents.reduce(
+            (sum, { bill, event }) => (bill.status === 'voided' ? sum : sum + refundLegs(bill, event).cash),
+            0,
+          )
+      : input.bills.reduce((sum, raw) => {
+          const bill = normalizeBillSplit(raw);
+          return sum + netSplitField(bill, bill.cashAmount);
+        }, 0),
   );
 
   const customerCashIn = roundMoney(
@@ -175,7 +193,7 @@ export function buildCashDrawerReconciliation(
   const expenseCashOut = roundMoney(
     input.expenses
       .filter((expense) => expense.paymentMethod === 'cash')
-      .reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0),
+      .reduce((sum, expense) => sum + signedExpenseAmount(expense), 0),
   );
 
   let manualCashIn = 0;

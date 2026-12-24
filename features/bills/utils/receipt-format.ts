@@ -3,6 +3,7 @@ import { formatCurrency } from "@/lib/utils/money";
 import { formatDateTime } from "@/lib/utils/date";
 import { getBillNetTotal } from "@/features/bills/utils/bill-summary";
 import { normalizeBillSplit } from "@/lib/utils/bill-split";
+import { billRefundSummary } from "@/lib/utils/bill-returns";
 
 export function buildReceiptText({
   bill,
@@ -37,6 +38,11 @@ export function buildReceiptText({
     thankYou: string;
     walkin: string;
     paymentMethod: string;
+    /** Only needed for bills with returns. */
+    paidAtSale?: string;
+    refundedToCustomer?: string;
+    debtReduced?: string;
+    netPaid?: string;
   };
 }) {
   const currency = settings?.currency ?? "ILS";
@@ -59,6 +65,8 @@ export function buildReceiptText({
   ].filter((line): line is string => line !== null);
   if (usedMethods.length > 1) splitLines.push(...usedMethods);
 
+  const hasReturns = (bill.returnedAmount ?? 0) > 0;
+  const refund = hasReturns ? billRefundSummary(bill) : null;
   const lines = [
     storeName,
     labels.receipt,
@@ -88,8 +96,17 @@ export function buildReceiptText({
         ]
       : []),
     ...splitLines,
-    `${labels.paid}: ${formatCurrency(bill.paidAmount, currency)}`,
+    `${refund ? (labels.paidAtSale ?? labels.paid) : labels.paid}: ${formatCurrency(bill.paidAmount, currency)}`,
     `${labels.change}: ${formatCurrency(bill.changeAmount, currency)}`,
+    ...(refund
+      ? [
+          `${labels.refundedToCustomer ?? labels.returnedAmount}: -${formatCurrency(refund.refunded, currency)}`,
+          ...(refund.debtReduced > 0
+            ? [`${labels.debtReduced ?? labels.creditLabel}: -${formatCurrency(refund.debtReduced, currency)}`]
+            : []),
+          `${labels.netPaid ?? labels.netTotal}: ${formatCurrency(refund.netPaid, currency)}`,
+        ]
+      : []),
     "------------------------------",
     labels.thankYou,
   ];

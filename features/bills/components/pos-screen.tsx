@@ -60,6 +60,7 @@ import { Card } from "@/components/ui/card";
 import { FitText } from "@/components/ui/fit-text";
 import { blurInputOnEnter } from "@/lib/utils/dismiss-on-enter";
 import { PaymentMethodControl } from "@/components/pos/payment-method-control";
+import { fromPaymentChoice, toPaymentChoice, type PaymentChoice } from "@/lib/utils/payment-channel";
 import { QuantityStepper } from "@/components/pos/quantity-stepper";
 import { QuickProductModal } from "./quick-product-modal";
 import { WeightEditorModal } from "./weight-editor-modal";
@@ -722,6 +723,7 @@ export function PosScreen() {
   const watchedCustomerName = form.watch("customerName");
   const watchedCustomerPhone = form.watch("customerPhone");
   const watchedPaymentMethod = form.watch("paymentMethod");
+  const watchedElectronicChannel = form.watch("electronicChannel");
   const watchedDiscountAmount = Number(form.watch("discountAmount") || 0);
   const watchedTaxAmount = Number(form.watch("taxAmount") || 0);
   const watchedPaidAmount = Number(form.watch("paidAmount") || 0);
@@ -790,6 +792,7 @@ export function PosScreen() {
       customerName: watchedCustomerName ?? "",
       customerPhone: watchedCustomerPhone ?? "",
       paymentMethod: watchedPaymentMethod ?? "cash",
+      electronicChannel: watchedElectronicChannel,
       discountAmount: watchedDiscountAmount,
       taxAmount: watchedTaxAmount,
       paidAmount: watchedPaidAmount,
@@ -806,6 +809,7 @@ export function PosScreen() {
     watchedCustomerName,
     watchedCustomerPhone,
     watchedPaymentMethod,
+    watchedElectronicChannel,
     watchedDiscountAmount,
     watchedTaxAmount,
     watchedPaidAmount,
@@ -856,29 +860,29 @@ export function PosScreen() {
   const enableCash = settings?.enableCash !== false;
   const enableCard = settings?.enableCard !== false;
   const enableCredit = settings?.enableCredit !== false;
-  const availablePaymentMethods = useMemo<BillFormSchema["paymentMethod"][]>(() => {
-    const methods: BillFormSchema["paymentMethod"][] = [];
+  const availablePaymentMethods = useMemo<PaymentChoice[]>(() => {
+    const methods: PaymentChoice[] = [];
     if (enableCash) methods.push("cash");
     if (enableCard) methods.push("card");
+    // Bank transfer is always offered: many shops are paid by bank app and
+    // have no card terminal, so it must not depend on the card setting.
+    methods.push("bank");
     if (enableCredit) methods.push("credit");
     // Never leave the cashier with zero ways to take payment.
-    return methods.length ? methods : ["cash"];
+    return methods;
   }, [enableCash, enableCard, enableCredit]);
 
   // If the selected method was just disabled in settings, snap to the first
   // allowed one so the form never holds a now-invalid method.
   useEffect(() => {
     if (!activeFormReady) return;
-    if (
-      !availablePaymentMethods.includes(
-        watchedPaymentMethod as BillFormSchema["paymentMethod"],
-      )
-    ) {
-      form.setValue("paymentMethod", availablePaymentMethods[0], {
-        shouldDirty: false,
-      });
+    const choice = toPaymentChoice(watchedPaymentMethod, watchedElectronicChannel);
+    if (!availablePaymentMethods.includes(choice)) {
+      const next = fromPaymentChoice(availablePaymentMethods[0]);
+      form.setValue("paymentMethod", next.paymentMethod, { shouldDirty: false });
+      form.setValue("electronicChannel", next.electronicChannel, { shouldDirty: false });
     }
-  }, [activeFormReady, availablePaymentMethods, watchedPaymentMethod, form]);
+  }, [activeFormReady, availablePaymentMethods, watchedPaymentMethod, watchedElectronicChannel, form]);
 
   // requireShift turns the soft "no shift open" banner into a hard block.
   // activeShift is `undefined` while loading and `null` when none is open —
@@ -1341,7 +1345,7 @@ export function PosScreen() {
           fullWidth={layout === "card"}
         />
         {suffix && (
-          <span className="text-[11px] text-slate-400" dir="ltr">
+          <span className="text-[11px] text-slate-500" dir="ltr">
             {suffix}
           </span>
         )}
@@ -1613,6 +1617,26 @@ export function PosScreen() {
   if (draftSessionReady && !activeDraft) {
     return (
       <>
+        {/* Finalising the last open invoice leaves no active draft, so the
+            main layout (which normally hosts the receipt panel) is not
+            rendered. Show the receipt here so the cashier still gets the saved
+            receipt, the bill link and a "New sale" action. */}
+        {lastFinalized && (
+          <div className="mx-auto mb-4 w-full max-w-2xl">
+            <SuccessPanel
+              bill={lastFinalized.bill}
+              items={lastFinalized.items}
+              settings={settings}
+              currency={currency}
+              canViewProfit={canViewProfit}
+              hasPendingDrafts={lastFinalized.hadPendingDrafts}
+              onDismiss={() => {
+                setLastFinalized(null);
+                handleCreateDraft();
+              }}
+            />
+          </div>
+        )}
         <Card className="mx-auto flex min-h-[320px] w-full max-w-2xl flex-col items-center justify-center gap-4 text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-soft text-brand">
             <ReceiptText size={26} aria-hidden />
@@ -1962,7 +1986,7 @@ export function PosScreen() {
                   {watchedCustomerName || watchedCustomerPhone ? (
                     /* Selected customer chip */
                     <div className="flex items-center gap-2 rounded-xl border border-border-default bg-surface px-3 py-2">
-                      <Users size={15} aria-hidden className="shrink-0 text-slate-400" />
+                      <Users size={15} aria-hidden className="shrink-0 text-slate-500" />
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-slate-800 truncate">
                           {watchedCustomerName || "—"}
@@ -1978,7 +2002,7 @@ export function PosScreen() {
                         type="button"
                         onClick={() => setCustomerSheetOpen(true)}
                         aria-label={t("billing.pickCustomer")}
-                        className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-surface-soft hover:text-slate-600 transition-colors"
+                        className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-surface-soft hover:text-slate-600 transition-colors"
                       >
                         <Search size={14} aria-hidden />
                       </button>
@@ -1990,7 +2014,7 @@ export function PosScreen() {
                           form.setValue("customerPhone", "", { shouldDirty: true });
                         }}
                         aria-label={t("billing.clearCustomer")}
-                        className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-danger-soft hover:text-danger transition-colors"
+                        className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-danger-soft hover:text-danger transition-colors"
                       >
                         <X size={14} aria-hidden />
                       </button>
@@ -2020,10 +2044,12 @@ export function PosScreen() {
                     {t("billing.paymentMethod")}
                   </span>
                   <PaymentMethodControl
-                    value={watchedPaymentMethod as BillFormSchema["paymentMethod"]}
-                    onChange={(v) =>
-                      form.setValue("paymentMethod", v, { shouldDirty: true })
-                    }
+                    value={toPaymentChoice(watchedPaymentMethod, watchedElectronicChannel)}
+                    onChange={(v) => {
+                      const next = fromPaymentChoice(v);
+                      form.setValue("paymentMethod", next.paymentMethod, { shouldDirty: true });
+                      form.setValue("electronicChannel", next.electronicChannel, { shouldDirty: true });
+                    }}
                     label={t("billing.paymentMethod")}
                     available={availablePaymentMethods}
                   />
@@ -2093,6 +2119,25 @@ export function PosScreen() {
                           </Button>
                         )}
                       </div>
+                      {isCreditSale && Number(actualPaidAmount) > 0 && (
+                        <div className="flex flex-col gap-1.5">
+                          <span className="text-xs font-medium text-slate-600">
+                            {t("common.depositPaidBy")}
+                          </span>
+                          <PaymentMethodControl
+                            value={watchedElectronicChannel === "bank" ? "bank" : "cash"}
+                            onChange={(v) =>
+                              form.setValue(
+                                "electronicChannel",
+                                v === "bank" ? "bank" : undefined,
+                                { shouldDirty: true },
+                              )
+                            }
+                            label={t("common.depositPaidBy")}
+                            available={["cash", "bank"]}
+                          />
+                        </div>
+                      )}
                       {watchedPaymentMethod === "cash" && (
                         <div className="flex flex-wrap gap-1.5">
                           {/* Exact — always first: resets to the bill total */}
@@ -2448,7 +2493,7 @@ export function PosScreen() {
             <Search
               size={15}
               aria-hidden
-              className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+              className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none"
             />
             <input
               type="text"
@@ -2458,7 +2503,7 @@ export function PosScreen() {
               aria-label={t("billing.searchCustomers")}
               className={clsx(
                 "w-full rounded-xl border border-border-default bg-surface py-2 ps-9 pe-3",
-                "text-sm text-slate-800 placeholder:text-slate-400",
+                "text-sm text-slate-800 placeholder:text-slate-500",
                 "focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-border-strong",
                 "[font-size:16px]", // prevents mobile zoom
               )}
@@ -2526,7 +2571,7 @@ export function PosScreen() {
                 </span>
                 {t("billing.enterManually")}
               </span>
-              <span className="text-lg leading-none text-slate-400 transition-transform group-open:rotate-90">›</span>
+              <span className="text-lg leading-none text-slate-500 transition-transform group-open:rotate-90">›</span>
             </summary>
             <div className="mt-3 flex flex-col gap-3">
               <p className="text-xs leading-5 text-slate-500">

@@ -9,6 +9,8 @@ import {
   getCustomerLedger,
   getCustomerLedgerDetails,
   recordCustomerPayment,
+  setCustomerOpeningBalance,
+  correctCustomerOpeningBalance,
   type CustomerLedgerDetails,
   type CustomerLedgerRow,
 } from "@/lib/services/customer-ledger-service";
@@ -23,6 +25,11 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { DataTable } from "@/components/ui/data-table";
 // import { EmptyState } from "@/components/ui/empty-state";
 import { Modal } from "@/components/ui/modal";
+import { OpeningBalanceModal } from "@/components/ledger/opening-balance-modal";
+import { openingBalanceStatementRows } from "@/lib/utils/opening-balance";
+import { paymentMethodLabelKey } from "@/lib/utils/payment-channel";
+import { OpeningBalanceSummary } from "@/components/ledger/opening-balance-summary";
+import { usePermissions } from "@/lib/hooks/use-permissions";
 import { formatCurrency, MONEY_EPSILON } from "@/lib/utils/money";
 import { formatDateTime, nowIso } from "@/lib/utils/date";
 import { downloadCSV } from "@/lib/utils/export-csv";
@@ -51,6 +58,8 @@ export function CustomerLedgerWorkspace() {
   const [newCustomerPhone, setNewCustomerPhone] = useState("");
   const [isSavingCustomer, setIsSavingCustomer] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [openingOpen, setOpeningOpen] = useState<"add" | "correct" | null>(null);
+  const { canEditCost } = usePermissions();
   const [statementOpen, setStatementOpen] = useState(false);
   const [statementFrom, setStatementFrom] = useState("");
   const [statementTo, setStatementTo] = useState("");
@@ -99,6 +108,12 @@ export function CustomerLedgerWorkspace() {
   const isOverpayment = overpaymentExtra > MONEY_EPSILON;
   const canSaveCustomer = Boolean(newCustomerName.trim() || newCustomerPhone.trim());
 
+  // A payment's statement reference is how it was paid, not its internal id.
+  const paymentReference = (method: "cash" | "card" | "bank" | "other" | undefined) => {
+    const key = paymentMethodLabelKey(method);
+    return key ? t(key) : "-";
+  };
+
   type CustomerStatementRow = {
     id: string;
     date: string;
@@ -113,6 +128,17 @@ export function CustomerLedgerWorkspace() {
   const statementRows = useMemo<CustomerStatementRow[]>(() => {
     if (!selected) return [];
     const allRows = [
+      // Every opening-balance entry: the first as an opening debit, each
+      // correction as a dated adjustment, so the rows add up to the ledger.
+      ...openingBalanceStatementRows(selected).map((row) => ({
+        id: row.id,
+        date: `${row.date}T00:00:00.000`,
+        type: t(row.kind === "opening" ? "customers.statementOpeningBalance" : "customers.statementOpeningAdjustment"),
+        reference: "-",
+        debit: row.debit,
+        credit: row.credit,
+        note: row.note,
+      })),
       ...selected.bills.map((bill) => {
         const withSplit = normalizeBillSplit(bill);
         const debit = Math.max(0, bill.totalAmount - (bill.returnedAmount ?? 0));
@@ -133,7 +159,7 @@ export function CustomerLedgerWorkspace() {
         id: `payment-${payment.id}`,
         date: payment.createdAt,
         type: t("customers.statementPayment"),
-        reference: payment.id,
+        reference: paymentReference(payment.paymentMethod),
         debit: 0,
         credit: Math.max(0, payment.amount),
         note: payment.note,
@@ -160,6 +186,11 @@ export function CustomerLedgerWorkspace() {
     }
     const fromIso = statementFrom ? `${statementFrom}T00:00:00.000` : "";
     const allRows = [
+      ...openingBalanceStatementRows(selected).map((row) => ({
+        date: `${row.date}T00:00:00.000`,
+        debit: row.debit,
+        credit: row.credit,
+      })),
       ...selected.bills.map((bill) => {
         const withSplit = normalizeBillSplit(bill);
         return {
@@ -356,6 +387,43 @@ export function CustomerLedgerWorkspace() {
     }
   }
 
+  async function saveOpeningBalance(input: {
+    amount: number;
+    asOfDate: string;
+    note: string;
+    reason: string;
+  }) {
+    if (!selected) return;
+    const correcting = openingOpen === "correct";
+    try {
+      if (correcting) {
+        await correctCustomerOpeningBalance({
+          customerId: selected.key,
+          amount: input.amount,
+          asOfDate: input.asOfDate,
+          note: input.note,
+          reason: input.reason,
+        });
+      } else {
+        await setCustomerOpeningBalance({
+          customerId: selected.key,
+          amount: input.amount,
+          asOfDate: input.asOfDate,
+          note: input.note,
+        });
+      }
+      setSelected(await getCustomerLedgerDetails(selected.key));
+      setOpeningOpen(null);
+      push(t(correcting ? "customers.openingBalanceCorrected" : "customers.openingBalanceSaved"));
+    } catch (error) {
+      push(
+        getServiceErrorMessage(error, t, t("customers.openingBalanceFailed")),
+        "error",
+      );
+      throw error;
+    }
+  }
+
   return (
     <PageShell size="wide">
       <PageHeader
@@ -470,6 +538,19 @@ export function CustomerLedgerWorkspace() {
                 value={formatCurrency(selected.balanceDue, currency)}
               />
             </div>
+
+            <OpeningBalanceSummary
+              ns="customers"
+              isSet={selected.openingBalanceIsSet}
+              amount={selected.openingBalance}
+              asOfDate={selected.openingBalanceDate}
+              history={selected.openingBalanceHistory}
+              needsReview={selected.openingBalanceNeedsReview}
+              currency={currency}
+              canEdit={canEditCost}
+              onAdd={() => setOpeningOpen("add")}
+              onCorrect={() => setOpeningOpen("correct")}
+            />
 
             <div>
               <h3 className="text-sm font-semibold text-slate-900 mb-2">
@@ -760,6 +841,26 @@ export function CustomerLedgerWorkspace() {
           </p>
         </div>
       </Modal>
+
+      <OpeningBalanceModal
+        open={openingOpen !== null}
+        title={t(openingOpen === "correct" ? "customers.openingBalanceCorrectTitle" : "customers.openingBalanceAdd")}
+        description={
+          selected
+            ? t(openingOpen === "correct" ? "customers.openingBalanceCorrectDesc" : "customers.openingBalanceDesc", { name: selected.name })
+            : ""
+        }
+        reasonLabel={openingOpen === "correct" ? t("customers.openingBalanceReason") : undefined}
+        initialAmount={openingOpen === "correct" ? selected?.openingBalance : 0}
+        initialDate={openingOpen === "correct" ? selected?.openingBalanceDate : undefined}
+        amountLabel={t("customers.openingBalance")}
+        asOfLabel={t("customers.openingBalanceAsOf")}
+        noteLabel={t("customers.openingBalanceNote")}
+        saveLabel={t(openingOpen === "correct" ? "customers.openingBalanceCorrect" : "customers.openingBalanceAdd")}
+        currency={currency}
+        onClose={() => setOpeningOpen(null)}
+        onSave={saveOpeningBalance}
+      />
 
       <Modal
         open={paymentOpen}

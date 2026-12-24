@@ -15,7 +15,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import type { ColumnDef } from "@tanstack/react-table";
 import { db } from "@/lib/db/schema";
 import { settingsRepo } from "@/lib/db/repositories";
-import { formatDateTime } from "@/lib/utils/date";
+import { formatDateTime, parseDateKeyLocal } from "@/lib/utils/date";
 import { formatCurrency } from "@/lib/utils/money";
 import { downloadCSV } from "@/lib/utils/export-csv";
 import { Card } from "@/components/ui/card";
@@ -68,8 +68,8 @@ function getDateRange(
   }
   if (dateFilter === "custom") {
     return {
-      from: customFrom ? startOfDay(new Date(customFrom)) : undefined,
-      to: customTo ? addDays(startOfDay(new Date(customTo)), 1) : undefined,
+      from: customFrom ? startOfDay(parseDateKeyLocal(customFrom) ?? new Date(NaN)) : undefined,
+      to: customTo ? addDays(startOfDay(parseDateKeyLocal(customTo) ?? new Date(NaN)), 1) : undefined,
     };
   }
   return {};

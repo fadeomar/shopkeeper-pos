@@ -919,7 +919,7 @@ export function ProductForm({ product, onSaved, onCancel, onOpenExisting }: Prop
         <p
           className={clsx(
             "text-sm",
-            lossWarning ? "text-warning font-semibold" : "text-slate-400",
+            lossWarning ? "text-warning font-semibold" : "text-slate-500",
           )}
         >
           {lossWarning ? t("products.lossWarning") : t("products.editNote")}

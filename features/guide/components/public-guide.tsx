@@ -181,7 +181,7 @@ export function PublicGuide() {
             <ul className="flex flex-col gap-2">
               {fitNot.map((line, i) => (
                 <li key={i} className="flex items-start gap-2 text-sm text-slate-600">
-                  <span className="mt-0.5 shrink-0 text-slate-400">
+                  <span className="mt-0.5 shrink-0 text-slate-500">
                     <XIcon size={16} />
                   </span>
                   <span>{line}</span>

@@ -1,3 +1,4 @@
+import type { OpeningBalanceEntry } from '@/lib/utils/opening-balance';
 export type EntityStatus = 'active' | 'inactive';
 
 /**
@@ -249,6 +250,14 @@ export interface AuthCacheEntry extends AppUser {
 }
 export type BillStatus = 'finalized' | 'voided' | 'partially_returned' | 'returned';
 export type PaymentMethod = 'cash' | 'card' | 'mixed' | 'credit';
+
+/**
+ * Refines the non-cash ("card") leg of a bill or purchase. Absent means
+ * 'card' — every record written before bank transfers were supported is
+ * therefore read as card, and no historical payment method is ever invented.
+ * Older app versions ignore this field and treat the leg as card.
+ */
+export type ElectronicChannel = 'card' | 'bank';
 export type StockMovementType = 'purchase' | 'sale' | 'adjustment' | 'return' | 'damaged' | 'initial';
 export type ReferenceType = 'product' | 'bill' | 'purchase' | 'adjustment' | 'seed';
 
@@ -312,6 +321,17 @@ export interface ProductUnit {
   lastSyncError?: string;
 }
 
+/** A refund event on a bill: money given back and the profit it removes. */
+export interface ReturnEvent {
+  id: string;
+  /** ISO time the return was made. */
+  at: string;
+  /** Amount returned, in the same terms as bill.returnedAmount (includes tax). */
+  amount: number;
+  /** Profit removed, in the same terms as bill.returnedProfit. */
+  profit: number;
+}
+
 export interface Bill {
   id: string;
   billNumber: string;
@@ -341,6 +361,8 @@ export interface Bill {
   cashAmount: number;
   cardAmount: number;
   creditAmount: number;
+  /** Which kind of non-cash payment `cardAmount` is. Absent => 'card'. */
+  electronicChannel?: ElectronicChannel;
   totalProfit: number;
   itemCount: number;
   status: BillStatus;
@@ -355,6 +377,12 @@ export interface Bill {
   returnedAmount?: number;
   returnedProfit?: number;
   lastReturnAt?: string;
+  /**
+   * One entry per return, appended when the return is made. Lets reports put a
+   * refund in the period it was PAID, not the period of the original sale.
+   * Bills returned before this existed have none: see lib/utils/bill-returns.ts.
+   */
+  returnEvents?: ReturnEvent[];
   lastReturnReason?: string;
   syncStatus?: SyncStatus;
   syncedAt?: string;
@@ -432,6 +460,14 @@ export interface Shift {
   countedCash?: number;
   cashDifference?: number;
   closingNotes?: string;
+  /**
+   * Set when an EMPTY shift opened by mistake is cancelled. The shift is kept
+   * (status stays 'closed' so older builds read it as an ordinary closed shift)
+   * and is never deleted; reports and history can tell it apart by these fields.
+   */
+  cancelledAt?: string;
+  cancelledReason?: string;
+  cancelledByName?: string;
   syncStatus?: SyncStatus;
   syncedAt?: string;
   lastSyncError?: string;
@@ -445,6 +481,26 @@ export interface Customer {
   // spaces, dashes, and country-code variations.
   normalizedPhone?: string;
   notes?: string;
+  /**
+   * Opening balance carried over from before the shop started using the app
+   * (money the customer already owed us / that we already owed the supplier).
+   * Set through the ledger service and changed only by an appended, reasoned
+   * correction (never edited in place), and optional so
+   * existing records and older app versions are unaffected. Positive only.
+   */
+  openingBalance?: number;
+  // Date the opening balance is "as of" (YYYY-MM-DD, local day).
+  openingBalanceDate?: string;
+  openingBalanceNote?: string;
+  // When the latest entry was recorded in the app (ISO), for the audit trail.
+  openingBalanceRecordedAt?: string;
+  // Bumped on every entry; the higher version wins when copies disagree
+  // (stale-device protection). See lib/utils/opening-balance.ts.
+  openingBalanceVersion?: number;
+  // Immutable trail of every entry and correction, oldest first.
+  openingBalanceHistory?: OpeningBalanceEntry[];
+  // True while competing entries from different devices await a correction.
+  openingBalanceNeedsReview?: boolean;
   createdAt: string;
   updatedAt: string;
   syncStatus?: SyncStatus;
@@ -463,6 +519,26 @@ export interface Supplier {
   phone?: string;
   normalizedPhone?: string;
   notes?: string;
+  /**
+   * Opening balance carried over from before the shop started using the app
+   * (money the customer already owed us / that we already owed the supplier).
+   * Set through the ledger service and changed only by an appended, reasoned
+   * correction (never edited in place), and optional so
+   * existing records and older app versions are unaffected. Positive only.
+   */
+  openingBalance?: number;
+  // Date the opening balance is "as of" (YYYY-MM-DD, local day).
+  openingBalanceDate?: string;
+  openingBalanceNote?: string;
+  // When the latest entry was recorded in the app (ISO), for the audit trail.
+  openingBalanceRecordedAt?: string;
+  // Bumped on every entry; the higher version wins when copies disagree
+  // (stale-device protection). See lib/utils/opening-balance.ts.
+  openingBalanceVersion?: number;
+  // Immutable trail of every entry and correction, oldest first.
+  openingBalanceHistory?: OpeningBalanceEntry[];
+  // True while competing entries from different devices await a correction.
+  openingBalanceNeedsReview?: boolean;
   createdAt: string;
   updatedAt: string;
   syncStatus?: SyncStatus;
@@ -498,6 +574,8 @@ export interface Purchase {
   cashAmount: number;
   cardAmount: number;
   creditAmount: number;
+  /** Which kind of non-cash payment `cardAmount` is. Absent => 'card'. */
+  electronicChannel?: ElectronicChannel;
   itemCount: number;
   status: BillStatus;
   shiftId?: string;
@@ -759,6 +837,7 @@ export type AuditAction =
   | 'cash_in'
   | 'cash_out'
   | 'expense_create'
+  | 'expense_reverse'
   | 'open'
   | 'close'
   | 'approve'
@@ -767,7 +846,9 @@ export type AuditAction =
   | 'reactivate'
   | 'reset_link'
   | 'resolve_conflict'
-  | 'price_change';
+  | 'price_change'
+  | 'opening_balance'
+  | 'shift_cancel';
 
 /**
  * Manual cash drawer event — anything that moves cash in or out of the
@@ -831,6 +912,7 @@ export type ExpenseCategory =
   | 'utilities'      // electricity, water, gas
   | 'internet'
   | 'salaries'
+  | 'meals'          // staff meals
   | 'packaging'
   | 'delivery'
   | 'maintenance'
@@ -856,6 +938,12 @@ export interface Expense {
   cashierName?: string;
   /** Optional date the expense applies to (e.g. rent for which month). Defaults to createdAt's date. */
   expenseDate?: string;
+  /**
+   * Set on a REVERSAL row only: the id of the expense it cancels. The original
+   * is never changed. The reversal's `amount` is the NEGATIVE of the original's,
+   * so plain sums net to zero; the reason is stored in `note`. See lib/utils/expense-amount.ts.
+   */
+  reversalOf?: string;
   createdAt: string;
   syncStatus?: SyncStatus;
   syncedAt?: string;
@@ -951,6 +1039,7 @@ export interface PurchaseFormValues {
   paidAmount: number;
   cashAmount?: number;
   cardAmount?: number;
+  electronicChannel?: ElectronicChannel;
   notes?: string;
 }
 
@@ -993,5 +1082,6 @@ export interface BillFormValues {
   // no longer create mixed cash/card payments.
   cashAmount?: number;
   cardAmount?: number;
+  electronicChannel?: ElectronicChannel;
   notes?: string;
 }

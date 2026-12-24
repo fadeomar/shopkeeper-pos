@@ -8,6 +8,9 @@ import { logAudit } from '@/lib/services/audit-service';
 import { normalizeSupplierKey } from '@/lib/utils/supplier-key';
 import { netSplitField, normalizeBillSplit } from '@/lib/utils/bill-split';
 import type { Purchase, Supplier, SupplierPayment } from '@/types/domain';
+import { assertPermission } from '@/lib/services/permission-service';
+import { roundMoney } from '@/lib/utils/money';
+import { applyOpeningBalanceEntry, isValidDateKey, type OpeningBalanceEntry } from '@/lib/utils/opening-balance';
 import { assertSubscriptionCanWrite } from '@/lib/services/subscription-service';
 
 /**
@@ -31,7 +34,14 @@ export interface SupplierLedgerRow {
   creditPurchases: number;    // net unpaid portion at sale time (sum of creditAmount net of returns)
   paidOnPurchases: number;    // up-front cash+card paid at purchase (net of returns)
   payments: number;           // debt-settlement payments after purchase
-  balanceOwed: number;        // = creditPurchases − payments
+  openingBalance: number;     // debt carried over from before the app (0 when none)
+  openingBalanceDate?: string;
+  // True once an opening balance was recorded (even if later corrected to 0).
+  openingBalanceIsSet: boolean;
+  openingBalanceHistory: OpeningBalanceEntry[];
+  // Competing entries from different devices await a correction.
+  openingBalanceNeedsReview: boolean;
+  balanceOwed: number;        // = creditPurchases + openingBalance − payments
   purchaseCount: number;
   lastActivityAt: string;
 }
@@ -70,6 +80,10 @@ function createEmptyRow(key: string, name = 'Unknown supplier', phone?: string):
     creditPurchases: 0,
     paidOnPurchases: 0,
     payments: 0,
+    openingBalance: 0,
+    openingBalanceIsSet: false,
+    openingBalanceHistory: [],
+    openingBalanceNeedsReview: false,
     balanceOwed: 0,
     purchaseCount: 0,
     lastActivityAt: '',
@@ -117,7 +131,14 @@ function buildSupplierLedger(
   const rows = new Map<string, SupplierLedgerRow>();
 
   for (const supplier of suppliers) {
-    rows.set(supplier.id, createEmptyRow(supplier.id, supplier.name, supplier.phone));
+    rows.set(supplier.id, {
+      ...createEmptyRow(supplier.id, supplier.name, supplier.phone),
+      openingBalance: supplier.openingBalance ?? 0,
+      openingBalanceDate: supplier.openingBalanceDate,
+      openingBalanceIsSet: supplier.openingBalance !== undefined,
+      openingBalanceHistory: supplier.openingBalanceHistory ?? [],
+      openingBalanceNeedsReview: Boolean(supplier.openingBalanceNeedsReview),
+    });
   }
 
   for (const purchase of purchases) {
@@ -147,7 +168,7 @@ function buildSupplierLedger(
   return Array.from(rows.values())
     .map((row) => ({
       ...row,
-      balanceOwed: row.creditPurchases - row.payments,
+      balanceOwed: row.creditPurchases + row.openingBalance - row.payments,
     }))
     .sort(
       (a, b) =>
@@ -271,4 +292,94 @@ export async function recordSupplierPayment(input: {
   });
 
   return payment;
+}
+
+/**
+ * Record, or correct, what we already owed a supplier before the shop started
+ * using the app. Same rules as the customer version: the first entry needs an
+ * amount above zero, later entries are reasoned corrections appended to the
+ * history (version bumped so a stale device cannot roll them back). It is not
+ * a purchase: no stock, cost or cash moves.
+ */
+async function writeSupplierOpeningBalance(
+  input: {
+    supplierId: string;
+    amount: number;
+    asOfDate: string; // YYYY-MM-DD
+    note?: string;
+    reason?: string;
+  },
+  mode: 'set' | 'correct',
+): Promise<Supplier> {
+  await assertSubscriptionCanWrite();
+  await assertPermission('canEditCost');
+  const amount = roundMoney(Number(input.amount));
+  if (!input.supplierId) throw new AppError(AppErrorCode.SUPPLIER_REQUIRED);
+  const minimum = mode === 'set' ? 0.005 : 0;
+  if (!Number.isFinite(amount) || amount < minimum || !isValidDateKey(input.asOfDate)) {
+    throw new AppError(AppErrorCode.OPENING_BALANCE_INVALID);
+  }
+  if (mode === 'correct' && !input.reason?.trim()) {
+    throw new AppError(AppErrorCode.OPENING_BALANCE_REASON_REQUIRED);
+  }
+
+  const now = nowIso();
+  const { updated, previous } = await db.transaction('rw', [db.suppliers, db.syncQueue], async () => {
+    const existing = await db.suppliers.get(input.supplierId);
+    if (!existing) throw new AppError(AppErrorCode.SUPPLIER_REQUIRED);
+    if (mode === 'set' && existing.openingBalance !== undefined) {
+      throw new AppError(AppErrorCode.OPENING_BALANCE_ALREADY_SET);
+    }
+    if (mode === 'correct' && existing.openingBalance === undefined) {
+      throw new AppError(AppErrorCode.OPENING_BALANCE_NOT_SET);
+    }
+    const next: Supplier = {
+      ...applyOpeningBalanceEntry(existing, { ...input, amount }, now),
+      updatedAt: now,
+      syncStatus: 'pending',
+      lastSyncError: undefined,
+    };
+    await db.suppliers.put(next);
+    await db.syncQueue.put(
+      buildSyncQueueItem({ entity: 'supplier', entityId: next.id, operation: 'upsert' }),
+    );
+    return { updated: next, previous: existing.openingBalance };
+  });
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('shopkeeper:sync-requested'));
+  }
+
+  void logAudit({
+    category: 'supplier',
+    action: 'opening_balance',
+    entityId: updated.id,
+    entityLabel: updated.name,
+    summary:
+      mode === 'set'
+        ? `${amount} as of ${input.asOfDate}`
+        : `${previous} -> ${amount} as of ${input.asOfDate} (v${updated.openingBalanceVersion})`,
+    reason: mode === 'set' ? updated.openingBalanceNote : input.reason?.trim(),
+  });
+
+  return updated;
+}
+
+export function setSupplierOpeningBalance(input: {
+  supplierId: string;
+  amount: number;
+  asOfDate: string;
+  note?: string;
+}): Promise<Supplier> {
+  return writeSupplierOpeningBalance(input, 'set');
+}
+
+export function correctSupplierOpeningBalance(input: {
+  supplierId: string;
+  amount: number;
+  asOfDate: string;
+  reason: string;
+  note?: string;
+}): Promise<Supplier> {
+  return writeSupplierOpeningBalance(input, 'correct');
 }

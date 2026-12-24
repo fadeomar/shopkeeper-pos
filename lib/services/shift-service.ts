@@ -1,3 +1,4 @@
+import { signedExpenseAmount } from '@/lib/utils/expense-amount';
 import { AppError, AppErrorCode } from '@/lib/errors/app-error';
 import { db } from '@/lib/db/schema';
 import { nowIso } from '@/lib/utils/date';
@@ -9,6 +10,8 @@ import { buildSyncQueueItem } from '@/lib/services/sync-queue-service';
 import { logAudit } from '@/lib/services/audit-service';
 import type { Bill, CashMovement, CustomerPayment, Expense, Purchase, Shift, SupplierPayment } from '@/types/domain';
 import { assertSubscriptionCanWrite } from '@/lib/services/subscription-service';
+import { assertPermission } from '@/lib/services/permission-service';
+import { getActiveUid } from '@/lib/services/account-data-service';
 
 function requestSync(): void {
   if (typeof window !== 'undefined') {
@@ -164,7 +167,7 @@ export function summarizeShiftCash(
   const cashExpensesTotal = roundMoney(
     records.expenses
       .filter((e) => e.paymentMethod === 'cash')
-      .reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
+      .reduce((sum, e) => sum + signedExpenseAmount(e), 0),
   );
   return {
     openingCash: shift.openingCash,
@@ -333,6 +336,78 @@ export async function closeShift(input: {
     shiftId: closedShift.id,
   });
   return closedShift;
+}
+
+/**
+ * Cancel a shift that was opened by mistake. Only a shift with NO financial
+ * records at all can be cancelled (no sale, purchase, payment, expense, cash
+ * movement). The row is never deleted: it is marked cancelled with the reason,
+ * who and when, closed with zero expected/counted cash so it cannot affect any
+ * drawer total, and an audit event is written. Idempotent per shift.
+ */
+export async function cancelEmptyShift(input: { shiftId: string; reason: string }): Promise<Shift> {
+  await assertSubscriptionCanWrite();
+  await assertPermission('canVoid');
+  const reason = input.reason?.trim();
+  if (!reason) throw new AppError(AppErrorCode.SHIFT_CANCEL_REASON_REQUIRED);
+
+  // Who is cancelling, which may not be who opened the shift. Read before the
+  // transaction: authCache is outside its scope.
+  const actorUid = getActiveUid();
+  const actorName = actorUid ? (await db.authCache.get(actorUid))?.name : undefined;
+
+  const cancelled = await db.transaction(
+    'rw',
+    [db.shifts, db.bills, db.purchases, db.supplierPayments, db.customerPayments, db.cashMovements, db.expenses, db.syncQueue],
+    async () => {
+      const shift = await db.shifts.get(input.shiftId);
+      if (!shift) throw new AppError(AppErrorCode.SHIFT_NOT_FOUND);
+      if (shift.cancelledAt) throw new AppError(AppErrorCode.SHIFT_ALREADY_CANCELLED);
+
+      const counts = await Promise.all([
+        db.bills.where('shiftId').equals(shift.id).count(),
+        db.purchases.where('shiftId').equals(shift.id).count(),
+        db.supplierPayments.where('shiftId').equals(shift.id).count(),
+        db.customerPayments.where('shiftId').equals(shift.id).count(),
+        db.cashMovements.where('shiftId').equals(shift.id).count(),
+        db.expenses.where('shiftId').equals(shift.id).count(),
+      ]);
+      if (counts.some((n) => n > 0)) throw new AppError(AppErrorCode.SHIFT_HAS_ACTIVITY);
+
+      const now = nowIso();
+      const next: Shift = {
+        ...shift,
+        status: 'closed',
+        closedAt: shift.closedAt ?? now,
+        expectedCash: 0,
+        countedCash: 0,
+        cashDifference: 0,
+        cancelledAt: now,
+        cancelledReason: reason,
+        cancelledByName: actorName,
+        syncStatus: 'pending',
+        lastSyncError: undefined,
+      };
+      await db.shifts.put(next);
+      await db.syncQueue.put(
+        buildSyncQueueItem({ entity: 'shift', entityId: next.id, operation: 'upsert' }),
+      );
+      return next;
+    },
+  );
+
+  requestSync();
+  void logAudit({
+    category: 'shift',
+    action: 'shift_cancel',
+    entityId: cancelled.id,
+    entityLabel: cancelled.openedByCashierName,
+    actorName,
+    summary: `cancelled empty shift opened ${cancelled.openedAt} (opening cash ${cancelled.openingCash})`,
+    reason,
+    shiftId: cancelled.id,
+  });
+  return cancelled;
 }
 
 export async function listShifts(): Promise<Shift[]> {

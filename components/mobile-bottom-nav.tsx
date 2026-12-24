@@ -331,7 +331,7 @@ export function MobileBottomNav() {
                 <section key={group.titleKey} aria-labelledby={`${dialogId}-${group.titleKey}`}>
                   <p
                     id={`${dialogId}-${group.titleKey}`}
-                    className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500"
+                    className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400"
                   >
                     {t(group.titleKey)}
                   </p>
@@ -379,7 +379,7 @@ export function MobileBottomNav() {
             {/* Account — sign-out lives here (off the working header). The
                 SafeSignOutButton shows the unsynced-data warning before logout. */}
             <div className="border-t border-white/10 px-5 py-4">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
                 {t("nav.account")}
               </p>
               <div className="flex items-center gap-3">

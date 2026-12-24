@@ -9,11 +9,11 @@
  */
 
 import clsx from 'clsx';
-import { Banknote, CreditCard, Clock } from 'lucide-react';
+import { Banknote, CreditCard, Clock, Landmark } from 'lucide-react';
 import { useLocale } from '@/components/providers/locale-context';
 import type { LucideIcon } from 'lucide-react';
 
-type ActivePaymentMethod = 'cash' | 'card' | 'credit';
+type ActivePaymentMethod = 'cash' | 'card' | 'bank' | 'credit';
 
 interface PaymentOption {
   value: ActivePaymentMethod;
@@ -26,11 +26,13 @@ const SM_COLS: Record<number, string> = {
   1: 'sm:grid-cols-1',
   2: 'sm:grid-cols-2',
   3: 'sm:grid-cols-3',
+  4: 'sm:grid-cols-4',
 };
 
 const OPTIONS: readonly PaymentOption[] = [
   { value: 'cash', icon: Banknote, labelKey: 'common.cash' },
   { value: 'card', icon: CreditCard, labelKey: 'common.card' },
+  { value: 'bank', icon: Landmark, labelKey: 'common.bank' },
   { value: 'credit', icon: Clock, labelKey: 'common.credit' },
 ] as const;
 

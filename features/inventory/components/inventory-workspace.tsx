@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { getServiceErrorMessage } from "@/lib/errors/get-error-message";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db/schema";
 import { settingsRepo } from "@/lib/db/repositories";
@@ -25,6 +25,14 @@ import { PageHeader } from "@/components/ui/page-header";
 import type { Product, ProductUnit, StockMovement } from "@/types/domain";
 import { formatProductStock } from "@/lib/utils/multi-unit";
 import type { ColumnDef } from "@tanstack/react-table";
+import { usePermissions } from "@/lib/hooks/use-permissions";
+import { queryStockMovements } from "@/features/inventory/utils/movement-search";
+import { summarizeProductActivity } from "@/features/inventory/utils/product-activity";
+import type { ReportRange } from "@/features/reports/utils/report-summary";
+import type { StockMovementType } from "@/types/domain";
+
+const MOVEMENT_LIMIT = 1000;
+const MOVEMENT_TYPES: StockMovementType[] = ["sale", "purchase", "return", "adjustment", "damaged", "initial"];
 
 type InventoryModalMode = "count" | null;
 
@@ -62,12 +70,81 @@ export function InventoryWorkspace() {
     () => db.products.orderBy("name").toArray(),
     [],
   );
-  const movements = useLiveQuery(
-    () => db.stockMovements.orderBy("createdAt").reverse().limit(75).toArray(),
-    [],
-  );
+  const { canViewProfit } = usePermissions();
+  // Movement search + filters. The query runs against the whole history
+  // (indexed lookups), never just the rows on screen.
+  const [movementText, setMovementText] = useState("");
+  const [debouncedText, setDebouncedText] = useState("");
+  const [movementType, setMovementType] = useState<"all" | StockMovementType>("all");
+  const [movementFrom, setMovementFrom] = useState("");
+  const [movementTo, setMovementTo] = useState("");
+  // Product lookup (also narrows the movement history below it).
+  const [movementLimit, setMovementLimit] = useState(MOVEMENT_LIMIT);
+  const [lookupProductId, setLookupProductId] = useState("");
+  const [lookupRange, setLookupRange] = useState<ReportRange>("today");
+  const [lookupFrom, setLookupFrom] = useState("");
+  const [lookupTo, setLookupTo] = useState("");
+  useEffect(() => {
+    const id = window.setTimeout(() => setDebouncedText(movementText), 250);
+    return () => window.clearTimeout(id);
+  }, [movementText]);
   const inventoryLots = useLiveQuery(() => db.inventoryLots.toArray(), []);
   const productUnits = useLiveQuery(() => db.productUnits.toArray(), []);
+  const movements = useLiveQuery(
+    () =>
+      products
+        ? queryStockMovements(
+            {
+              text: debouncedText,
+              productId: lookupProductId || undefined,
+              type: movementType,
+              from: movementFrom,
+              to: movementTo,
+              // one extra row tells us whether there is more to show
+              limit: movementLimit + 1,
+            },
+            products,
+          )
+        : Promise.resolve([] as StockMovement[]),
+    [products, debouncedText, lookupProductId, movementType, movementFrom, movementTo, movementLimit],
+  );
+  const hasMoreMovements = (movements?.length ?? 0) > movementLimit;
+  const visibleMovements = useMemo(() => (movements ?? []).slice(0, movementLimit), [movements, movementLimit]);
+  // A new search starts again from the first page.
+  useEffect(() => {
+    setMovementLimit(MOVEMENT_LIMIT);
+  }, [debouncedText, lookupProductId, movementType, movementFrom, movementTo]);
+  const lookupProduct = useMemo(
+    () => (products ?? []).find((p) => p.id === lookupProductId),
+    [products, lookupProductId],
+  );
+  const lookupData = useLiveQuery(
+    async () => {
+      if (!lookupProductId) return null;
+      const [bills, billItems, allocations, productMovements] = await Promise.all([
+        db.bills.toArray(),
+        db.billItems.where("originalProductId").equals(lookupProductId).toArray(),
+        db.billItemCostAllocations.toArray(),
+        db.stockMovements.where("productId").equals(lookupProductId).toArray(),
+      ]);
+      return { bills, billItems, allocations, productMovements };
+    },
+    [lookupProductId],
+  );
+  const activity = useMemo(
+    () =>
+      lookupProduct && lookupData
+        ? summarizeProductActivity({
+            product: lookupProduct,
+            bills: lookupData.bills,
+            billItems: lookupData.billItems,
+            allocations: lookupData.allocations,
+            movements: lookupData.productMovements,
+            filters: { range: lookupRange, customFrom: lookupFrom, customTo: lookupTo },
+          })
+        : null,
+    [lookupProduct, lookupData, lookupRange, lookupFrom, lookupTo],
+  );
   const unitsByProduct = useMemo(() => {
     const map = new Map<string, ProductUnit[]>();
     for (const unit of productUnits ?? []) {
@@ -203,12 +280,19 @@ export function InventoryWorkspace() {
     {
       header: t("inventory.product"),
       accessorKey: "productId",
-      cell: ({ row }) => (
-        <span className="font-medium text-slate-800">
-          {productsById.get(row.original.productId)?.name ??
-            t("inventory.unknownProduct")}
-        </span>
-      ),
+      cell: ({ row }) => {
+        const product = productsById.get(row.original.productId);
+        return (
+          <span className="flex flex-col">
+            <span className="font-medium text-slate-800">
+              {product?.name ?? t("inventory.unknownProduct")}
+            </span>
+            {product?.barcode ? (
+              <span className="text-xs text-slate-500" dir="ltr">{product.barcode}</span>
+            ) : null}
+          </span>
+        );
+      },
     },
     {
       header: t("inventory.type"),
@@ -355,13 +439,155 @@ export function InventoryWorkspace() {
         />
       </section>
 
+      <Card>
+        <h2 className="text-sm font-semibold text-slate-800">{t("inventory.lookupTitle")}</h2>
+        <p className="mt-1 text-xs text-slate-500">{t("inventory.lookupHelper")}</p>
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <label className="flex flex-col gap-1 text-xs font-medium text-slate-600 sm:col-span-1">
+            {t("inventory.product")}
+            <SearchableSelect
+              value={lookupProductId}
+              onValueChange={(v) => setLookupProductId(v ?? "")}
+              placeholder={t("inventory.lookupPick")}
+              searchPlaceholder={t("products.searchPlaceholder")}
+              options={(products ?? []).map((product) => ({
+                value: product.id,
+                label: product.name,
+                description: product.barcode,
+              }))}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
+            {t("reports.period")}
+            <SearchableSelect
+              value={lookupRange}
+              onValueChange={(v) => setLookupRange((v ?? "today") as ReportRange)}
+              placeholder={t("reports.period")}
+              searchPlaceholder={t("common.search")}
+              options={[
+                { value: "today", label: t("reports.today") },
+                { value: "week", label: t("reports.last7Days") },
+                { value: "month", label: t("reports.thisMonth") },
+                { value: "all", label: t("reports.allTime") },
+                { value: "custom", label: t("reports.customRange") },
+              ]}
+            />
+          </label>
+          {lookupRange === "custom" ? (
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
+                {t("reports.fromDate")}
+                <Input type="date" dir="ltr" value={lookupFrom} onChange={(e) => setLookupFrom(e.target.value)} />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
+                {t("reports.toDate")}
+                <Input type="date" dir="ltr" value={lookupTo} onChange={(e) => setLookupTo(e.target.value)} />
+              </label>
+            </div>
+          ) : null}
+        </div>
+        {lookupProduct && activity ? (
+          <div className="mt-4 space-y-3">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <StatCard
+                tone="info"
+                label={t("inventory.lookupCurrentStock")}
+                value={formatProductStock(lookupProduct, unitsByProduct.get(lookupProduct.id), activity.currentStock)}
+              />
+              <StatCard label={t("inventory.lookupSold")} value={String(activity.soldQty)} />
+              <StatCard label={t("inventory.lookupReturned")} value={String(activity.returnedQty)} tone="warning" />
+              <StatCard label={t("inventory.lookupNetSold")} value={String(activity.netSoldQty)} tone="positive" />
+              <StatCard label={t("inventory.lookupPurchased")} value={String(activity.purchasedQty)} />
+              <StatCard label={t("inventory.lookupNetSales")} value={formatCurrency(activity.netSales, settings?.currency ?? "ILS")} />
+              {canViewProfit ? (
+                <>
+                  <StatCard label={t("inventory.lookupCost")} value={formatCurrency(activity.costOfGoodsSold, settings?.currency ?? "ILS")} />
+                  <StatCard label={t("inventory.lookupProfit")} value={formatCurrency(activity.grossProfit, settings?.currency ?? "ILS")} tone="positive" />
+                </>
+              ) : null}
+            </div>
+            {activity.invoiceCount === 0 ? (
+              <p className="text-xs text-slate-500">{t("inventory.lookupNoSales")}</p>
+            ) : (
+              <p className="text-xs text-slate-500">
+                {t("inventory.lookupInvoices")}: {activity.invoiceCount}
+              </p>
+            )}
+          </div>
+        ) : null}
+      </Card>
+
+      <Card>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="flex flex-col gap-1 text-xs font-medium text-slate-600 lg:col-span-2">
+            {t("inventory.movementHistory")}
+            <Input
+              type="search"
+              value={movementText}
+              onChange={(e) => setMovementText(e.target.value)}
+              placeholder={t("inventory.movementSearchPlaceholder")}
+              aria-label={t("inventory.movementSearchPlaceholder")}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
+            {t("inventory.type")}
+            <SearchableSelect
+              value={movementType}
+              onValueChange={(v) => setMovementType((v ?? "all") as "all" | StockMovementType)}
+              searchPlaceholder={t("common.search")}
+              options={[
+                { value: "all", label: t("inventory.movementAllTypes") },
+                ...MOVEMENT_TYPES.map((type) => ({
+                  value: type,
+                  label: t(movementLabelKey(type, type === "sale" || type === "damaged" ? -1 : 1)),
+                })),
+              ]}
+            />
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
+              {t("reports.fromDate")}
+              <Input type="date" dir="ltr" value={movementFrom} onChange={(e) => setMovementFrom(e.target.value)} />
+            </label>
+            <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
+              {t("reports.toDate")}
+              <Input type="date" dir="ltr" value={movementTo} onChange={(e) => setMovementTo(e.target.value)} />
+            </label>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <span>
+            {movements ? t("inventory.movementCount", { count: String(visibleMovements.length) }) : null}
+          </span>
+          {hasMoreMovements && (
+            <Button type="button" variant="secondary" onClick={() => setMovementLimit((n) => n + MOVEMENT_LIMIT)}>
+              {t("inventory.movementShowMore")}
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              setMovementText("");
+              setMovementType("all");
+              setMovementFrom("");
+              setMovementTo("");
+              setLookupProductId("");
+            }}
+          >
+            {t("inventory.movementReset")}
+          </Button>
+        </div>
+      </Card>
+
       <DataTable
         columns={movementColumns}
-        data={movements ?? []}
+        enableGlobalSearch={false}
+        data={visibleMovements}
         title={t("inventory.movementHistory")}
         description={t("inventory.movementHistoryDesc")}
         loading={!movements}
-        emptyTitle={t("inventory.noMovements")}
+        emptyTitle={movementText || lookupProductId || movementType !== "all" || movementFrom || movementTo ? t("inventory.movementNoMatches") : t("inventory.noMovements")}
         searchPlaceholder={t("dataTable.search")}
         labels={{
           searchPlaceholder: t("dataTable.search"),

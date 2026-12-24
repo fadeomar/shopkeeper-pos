@@ -1,5 +1,6 @@
 "use client";
 
+import { paymentLabelKey } from "@/lib/utils/payment-channel";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -136,12 +137,13 @@ export function BillsTable() {
       { value: "all", label: t("bills.allPayments") },
       { value: "cash", label: t("common.cash") },
       { value: "card", label: t("common.card") },
+      { value: "bank", label: t("common.bank") },
       { value: "credit", label: t("common.credit") },
     ];
     // Mixed payment is retired. Keep the filter discoverable only when old
     // historical bills in the current result set still need it.
     if (summary.byPayment.mixed > 0) {
-      options.splice(3, 0, { value: "mixed", label: t("common.mixed") });
+      options.splice(4, 0, { value: "mixed", label: t("common.mixed") });
     }
     return options;
   }, [summary.byPayment.mixed, t]);
@@ -195,7 +197,7 @@ export function BillsTable() {
         { header: t("bills.customer"), value: (row) => row.customerName || t("common.walkin") },
         { header: t("bills.cashier"), value: (row) => row.cashierName ?? "" },
         { header: t("bills.itemCount"), value: (row) => row.itemCount },
-        { header: t("bills.payment"), value: (row) => t(`common.${row.paymentMethod}`) },
+        { header: t("bills.payment"), value: (row) => t(paymentLabelKey(row) as Parameters<typeof t>[0]) },
         { header: t("bills.status"), value: (row) => t(`common.${row.status}`) },
         { header: t("bills.total"), value: (row) => getBillNetTotal(row) },
         ...(canViewProfit
@@ -285,7 +287,7 @@ export function BillsTable() {
       accessorKey: "paymentMethod",
       cell: ({ row }) => (
         <Badge>
-          {t(`common.${row.original.paymentMethod}` as Parameters<typeof t>[0])}
+          {t(paymentLabelKey(row.original) as Parameters<typeof t>[0])}
         </Badge>
       ),
     },
@@ -361,6 +363,10 @@ export function BillsTable() {
           <div>
             {t("common.card")}:{" "}
             <strong>{formatCurrency(summary.byPayment.card, currency)}</strong>
+          </div>
+          <div>
+            {t("common.bank")}:{" "}
+            <strong>{formatCurrency(summary.byPayment.bank, currency)}</strong>
           </div>
           {summary.byPayment.mixed > 0 && (
             <div>

@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db/schema";
 import { settingsRepo } from "@/lib/db/repositories";
-import { formatCurrency, roundMoney } from "@/lib/utils/money";
+import { formatCurrency, MONEY_EPSILON, roundMoney } from "@/lib/utils/money";
+import { getCustomerLedger } from "@/lib/services/customer-ledger-service";
+import { getSupplierLedger } from "@/lib/services/supplier-ledger-service";
 import { formatWeightOrCount } from "@/lib/utils/weight";
 import { downloadCSV } from "@/lib/utils/export-csv";
 import { Card } from "@/components/ui/card";
@@ -19,25 +21,19 @@ import { PageHeader } from "@/components/ui/page-header";
 import { usePermissions } from "@/lib/hooks/use-permissions";
 import {
   buildDailyTrend,
-  filterBillsForReport,
-  filterByDateRange,
-  filterExpensesForReport,
   getLowStockSoldProducts,
-  getReportRange,
   summarizeProductSales,
   summarizeCategorySales,
   summarizeCustomerSales,
   summarizeSupplierPurchases,
-  summarizeReportBills,
-  summarizeReportExpenses,
-  summarizeReportPurchases,
   type CategorySalesRow,
   type PartyReportRow,
   type ProductSalesRow,
   type ReportRange,
   type TrendRow,
 } from "@/features/reports/utils/report-summary";
-import { buildCashDrawerReconciliation } from "@/features/reports/utils/accounting-reconciliation";
+import { buildDailyBreakdown, type MethodTotals } from "@/features/reports/utils/financial-summary";
+import { buildPeriodReport } from "@/features/reports/utils/period-report";
 
 function ProductRows({
   rows,
@@ -53,7 +49,7 @@ function ProductRows({
   const { t } = useLocale();
   if (rows.length === 0) {
     return (
-      <p className="py-8 text-center text-sm text-slate-400">{emptyText}</p>
+      <p className="py-8 text-center text-sm text-slate-500">{emptyText}</p>
     );
   }
 
@@ -99,7 +95,7 @@ function CategoryRows({
 }) {
   const { t } = useLocale();
   if (rows.length === 0) {
-    return <p className="py-8 text-center text-sm text-slate-400">{emptyText}</p>;
+    return <p className="py-8 text-center text-sm text-slate-500">{emptyText}</p>;
   }
   return (
     <div className="divide-y divide-slate-100">
@@ -132,7 +128,7 @@ function PartyRows({
 }) {
   const { t } = useLocale();
   if (rows.length === 0) {
-    return <p className="py-8 text-center text-sm text-slate-400">{emptyText}</p>;
+    return <p className="py-8 text-center text-sm text-slate-500">{emptyText}</p>;
   }
   return (
     <div className="divide-y divide-slate-100">
@@ -175,6 +171,27 @@ function ReportPanel({
       </div>
       <div className="px-5 py-4">{children}</div>
     </Card>
+  );
+}
+
+/** A labelled group of summary cards, so each figure sits under what it measures. */
+function ReportGroup({
+  title,
+  note,
+  children,
+}: {
+  title: string;
+  note?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-3">
+      <div>
+        <h2 className="text-sm font-semibold text-fg">{title}</h2>
+        {note && <p className="mt-0.5 text-xs text-slate-500">{note}</p>}
+      </div>
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">{children}</div>
+    </section>
   );
 }
 
@@ -246,96 +263,50 @@ export function ReportsWorkspace() {
   const currency = settings?.currency ?? "ILS";
   const loading = !bills || !billItems || !products;
 
-  const filteredBills = useMemo(
-    () => filterBillsForReport(bills ?? [], { range, customFrom, customTo }),
-    [bills, range, customFrom, customTo],
-  );
-  const filteredPurchases = useMemo(
-    () => filterByDateRange(purchases ?? [], { range, customFrom, customTo }),
-    [purchases, range, customFrom, customTo],
-  );
-  const filteredSupplierPayments = useMemo(
+  // One shared computation for the whole period (also used by the Z report).
+  const period = useMemo(
     () =>
-      filterByDateRange(supplierPayments ?? [], {
-        range,
-        customFrom,
-        customTo,
-      }),
-    [supplierPayments, range, customFrom, customTo],
+      buildPeriodReport(
+        {
+          bills: bills ?? [],
+          purchases: purchases ?? [],
+          customerPayments: customerPayments ?? [],
+          supplierPayments: supplierPayments ?? [],
+          expenses: expenses ?? [],
+          cashMovements: cashMovements ?? [],
+          shifts: shifts ?? [],
+        },
+        { range, customFrom, customTo },
+      ),
+    [bills, purchases, customerPayments, supplierPayments, expenses, cashMovements, shifts, range, customFrom, customTo],
   );
-  const filteredExpenses = useMemo(
-    () => filterExpensesForReport(expenses ?? [], { range, customFrom, customTo }),
-    [expenses, range, customFrom, customTo],
+  const filteredBills = period.bills;
+  const filteredPurchases = period.purchases;
+  const filteredSupplierPayments = period.supplierPayments;
+  const summary = period.salesView;
+  const expenseSummary = period.expenseSummary;
+  const netProfitAfterExpenses = period.financial.profitability.netOperatingProfit;
+  const grossMargin = period.financial.profitability.grossMarginPct;
+  const purchaseSummary = period.purchaseSummary;
+  const customerPaymentsCashIn = period.reconciliation.customerCashIn;
+  const financial = period.financial;
+  const reconciliation = period.reconciliation;
+  const drawerNegative = reconciliation.expectedDrawer < -MONEY_EPSILON;
+  // What is owed RIGHT NOW (all time, after payments and returns). The movement
+  // table below only shows credit created inside the selected period.
+  const customerLedger = useLiveQuery(() => getCustomerLedger(), []);
+  const supplierLedger = useLiveQuery(() => getSupplierLedger(), []);
+  const outstanding = useMemo(
+    () => ({
+      customers: roundMoney((customerLedger ?? []).reduce((sum, r) => sum + Math.max(0, r.balanceDue), 0)),
+      suppliers: roundMoney((supplierLedger ?? []).reduce((sum, r) => sum + Math.max(0, r.balanceOwed), 0)),
+    }),
+    [customerLedger, supplierLedger],
   );
-  const summary = useMemo(
-    () => summarizeReportBills(filteredBills),
-    [filteredBills],
+  const dailyBreakdown = useMemo(
+    () => buildDailyBreakdown({ bills: period.bills, expenses: period.expenses, returnEvents: period.returnEvents }),
+    [period],
   );
-  const expenseSummary = useMemo(
-    () => summarizeReportExpenses(filteredExpenses),
-    [filteredExpenses],
-  );
-  const netProfitAfterExpenses = useMemo(
-    () => roundMoney(summary.profit - expenseSummary.total),
-    [summary.profit, expenseSummary.total],
-  );
-  const grossMargin = summary.sales > 0
-    ? roundMoney((summary.profit / summary.sales) * 100)
-    : 0;
-  const customerPaymentsCashIn = useMemo(() => {
-    const { from, to } = getReportRange({ range, customFrom, customTo });
-    return (customerPayments ?? [])
-      .filter((p) => {
-        const created = new Date(p.createdAt);
-        if (from && created < from) return false;
-        if (to && created >= to) return false;
-        return (p.paymentMethod ?? "cash") === "cash";
-      })
-      .reduce((sum, p) => sum + p.amount, 0);
-  }, [customerPayments, range, customFrom, customTo]);
-  const purchaseSummary = useMemo(
-    () => summarizeReportPurchases(filteredPurchases, filteredSupplierPayments),
-    [filteredPurchases, filteredSupplierPayments],
-  );
-  // Shared cash reconciliation — same util the Z report uses, so the expected
-  // drawer figure and drawer warnings never diverge between the two surfaces.
-  const reconciliation = useMemo(() => {
-    const { from, to } = getReportRange({ range, customFrom, customTo });
-    const inRange = <T extends { createdAt: string }>(rows: T[]): T[] =>
-      rows.filter((row) => {
-        const created = new Date(row.createdAt);
-        if (from && created < from) return false;
-        if (to && created >= to) return false;
-        return true;
-      });
-    const shiftsInRange = (shifts ?? []).filter((s) => {
-      const opened = new Date(s.openedAt);
-      const closed = s.closedAt ? new Date(s.closedAt) : new Date();
-      if (from && closed <= from) return false;
-      if (to && opened >= to) return false;
-      return true;
-    });
-    return buildCashDrawerReconciliation({
-      bills: filteredBills,
-      purchases: filteredPurchases,
-      customerPayments: inRange(customerPayments ?? []),
-      supplierPayments: filteredSupplierPayments,
-      expenses: filteredExpenses,
-      cashMovements: inRange(cashMovements ?? []),
-      shifts: shiftsInRange,
-    });
-  }, [
-    filteredBills,
-    filteredPurchases,
-    filteredSupplierPayments,
-    filteredExpenses,
-    customerPayments,
-    cashMovements,
-    shifts,
-    range,
-    customFrom,
-    customTo,
-  ]);
   const productSales = useMemo(
     () => summarizeProductSales(filteredBills, billItems ?? [], products ?? [], costAllocations ?? []),
     [filteredBills, billItems, products, costAllocations],
@@ -384,7 +355,8 @@ export function ReportsWorkspace() {
         : []),
       { label: t("reports.purchaseCost"), value: purchaseSummary.purchaseCost },
       { label: t("reports.supplierPayments"), value: purchaseSummary.supplierPayments },
-      { label: t("reports.cashExpected"), value: summary.cashExpected },
+      { label: t("reports.customerPaymentsCashIn"), value: period.customerPaymentsTotal },
+      { label: t("reports.expectedDrawerCash"), value: reconciliation.expectedDrawer },
     ];
 
     downloadCSV(
@@ -453,8 +425,10 @@ export function ReportsWorkspace() {
                 searchPlaceholder={t("common.search")}
                 options={[
                   { value: "today", label: t("reports.today") },
+                  { value: "yesterday", label: t("reports.yesterday") },
                   { value: "week", label: t("reports.last7Days") },
                   { value: "month", label: t("reports.thisMonth") },
+                  { value: "lastMonth", label: t("reports.lastMonth") },
                   { value: "all", label: t("reports.allTime") },
                   { value: "custom", label: t("reports.customRange") },
                 ]}
@@ -495,68 +469,47 @@ export function ReportsWorkspace() {
         </div>
       </Card>
 
-      {/* Money-in cards. The profit card is permission-gated (canViewProfit),
-          so the desktop column count adapts: 6 cards when profit shows, 5 when
-          it's hidden — either way the row fills evenly with no orphan. */}
-      <section
-        className={`grid grid-cols-2 gap-4 ${canViewProfit ? "lg:grid-cols-6" : "lg:grid-cols-5"}`}
-      >
+      {/* Sales and profit. Every figure here comes from the one shared period
+          computation. Profit cards are permission-gated (canViewProfit). */}
+      <ReportGroup title={t("reports.groupSales")}>
+        <StatCard filled tone="neutral" label={t("reports.grossSales")} value={formatCurrency(financial.sales.grossSales, currency)} helper={t("reports.grossSalesHelper")} />
+        <StatCard
+          filled
+          tone="neutral"
+          label={`${t("reports.discountsTotal")} / ${t("reports.returnsTotal")}`}
+          value={`${formatCurrency(financial.sales.discounts, currency)} / ${formatCurrency(financial.sales.returns, currency)}`}
+        />
         <StatCard
           filled
           tone="brand"
+          label={t("reports.netSales")}
+          value={formatCurrency(financial.sales.netSales, currency)}
+          helper={t("reports.netSalesHelper")}
+        />
+        <StatCard
+          filled
+          tone="neutral"
           label={t("reports.totalSales")}
           value={formatCurrency(summary.sales, currency)}
+          helper={t("reports.totalSalesHelper")}
           href="/bills"
         />
+        {canViewProfit && (
+          <StatCard
+            filled
+            tone="neutral"
+            label={t("reports.costOfGoodsSold")}
+            value={formatCurrency(financial.profitability.costOfGoodsSold, currency)}
+            helper={t("reports.costOfGoodsSoldHelper")}
+          />
+        )}
         {canViewProfit && (
           <StatCard
             filled
             tone="positive"
             label={t("reports.totalProfit")}
             value={formatCurrency(summary.profit, currency)}
-            helper={t("reports.profitExcludesMisc")}
-          />
-        )}
-        <StatCard
-          filled
-          tone="neutral"
-          label={t("reports.billCount")}
-          value={String(summary.billCount)}
-          helper={`${t("reports.averageBill")}: ${formatCurrency(summary.averageBill, currency)}`}
-          href="/bills"
-        />
-        <StatCard
-          filled
-          tone="info"
-          label={t("reports.cashExpected")}
-          value={formatCurrency(summary.cashExpected, currency)}
-          href="/shift"
-        />
-        <StatCard
-          filled
-          tone="positive"
-          className="col-span-2 lg:col-span-1"
-          label={t("reports.customerPaymentsCashIn")}
-          value={formatCurrency(customerPaymentsCashIn, currency)}
-          href="/customers"
-        />
-        <StatCard
-          filled
-          tone="neutral"
-          label={t("reports.miscSales")}
-          value={formatCurrency(miscSalesSummary.revenue, currency)}
-          helper={t("reports.miscSalesHelper", { count: String(miscSalesSummary.quantity) })}
-        />
-      </section>
-
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {canViewProfit && (
-          <StatCard
-            filled
-            tone="positive"
-            label={t("reports.grossProfitBeforeExpenses")}
-            value={formatCurrency(summary.profit, currency)}
-            helper={t("reports.grossProfitBeforeExpensesHelper")}
+            helper={`${t("reports.grossProfitBeforeExpensesHelper")} ${t("reports.profitExcludesMisc")}`}
           />
         )}
         <StatCard
@@ -571,9 +524,9 @@ export function ReportsWorkspace() {
           <StatCard
             filled
             tone={netProfitAfterExpenses >= 0 ? "positive" : "danger"}
-            label={t("reports.netProfitAfterExpenses")}
+            label={t("reports.netOperatingProfit")}
             value={formatCurrency(netProfitAfterExpenses, currency)}
-            helper={t("reports.netProfitAfterExpensesHelper")}
+            helper={t("reports.netOperatingProfitHelper")}
           />
         )}
         {canViewProfit && (
@@ -585,10 +538,56 @@ export function ReportsWorkspace() {
             helper={t("reports.grossMarginHelper")}
           />
         )}
-      </section>
+        <StatCard
+          filled
+          tone="neutral"
+          label={t("reports.billCount")}
+          value={String(summary.billCount)}
+          helper={`${t("reports.averageBill")}: ${formatCurrency(summary.averageBill, currency)}`}
+          href="/bills"
+        />
+        <StatCard
+          filled
+          tone="neutral"
+          label={t("reports.miscSales")}
+          value={formatCurrency(miscSalesSummary.revenue, currency)}
+          helper={t("reports.miscSalesHelper", { count: String(miscSalesSummary.quantity) })}
+        />
+      </ReportGroup>
 
-      {/* Money-out */}
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      {/* Money received, and the physical drawer (cash only) kept separate. */}
+      <ReportGroup title={t("reports.groupMoney")}>
+        <StatCard
+          filled
+          tone="positive"
+          label={t("reports.customerPaymentsCashIn")}
+          value={formatCurrency(period.customerPaymentsTotal, currency)}
+          helper={t("reports.customerPaymentsHelper", {
+            cash: formatCurrency(customerPaymentsCashIn, currency),
+            other: formatCurrency(
+              Math.max(0, period.customerPaymentsTotal - customerPaymentsCashIn),
+              currency,
+            ),
+          })}
+          href="/customers"
+        />
+        <StatCard
+          filled
+          tone={drawerNegative ? "danger" : "info"}
+          label={t("reports.expectedDrawerCash")}
+          value={formatCurrency(reconciliation.expectedDrawer, currency)}
+          helper={t("reports.expectedDrawerHelper")}
+          href="/shift"
+        />
+      </ReportGroup>
+      {drawerNegative && (
+        <div role="alert" className="rounded-xl bg-warning-soft border border-warning/20 px-4 py-3 text-sm text-warning">
+          {t("reports.negativeDrawerWarning", { amount: formatCurrency(reconciliation.expectedDrawer, currency) })}
+        </div>
+      )}
+
+      {/* Purchases and supplier payments */}
+      <ReportGroup title={t("reports.groupPurchases")}>
         <StatCard
           filled
           tone="warning"
@@ -615,11 +614,138 @@ export function ReportsWorkspace() {
         />
         <StatCard
           filled
-          tone="danger"
+          tone="neutral"
           label={t("reports.netSupplierDebt")}
           value={formatCurrency(purchaseSummary.netSupplierDebt, currency)}
           helper={t("reports.netSupplierDebtHelper")}
         />
+      </ReportGroup>
+
+      {/* What is owed right now. Not limited to the selected period. */}
+      <ReportGroup title={t("reports.groupBalances")} note={t("reports.outstandingHelper")}>
+        <StatCard
+          filled
+          tone="neutral"
+          label={t("reports.outstandingCustomers")}
+          value={formatCurrency(outstanding.customers, currency)}
+          href="/customers"
+        />
+        <StatCard
+          filled
+          tone="neutral"
+          label={t("reports.outstandingSuppliers")}
+          value={formatCurrency(outstanding.suppliers, currency)}
+          href="/suppliers"
+        />
+      </ReportGroup>
+
+      {/* Where these numbers come from, so a gap against another device can be traced:
+          this device's time zone and how many of the period's records are not yet
+          synced (another device only sees synced records). */}
+      <p className="text-xs text-slate-500">
+        {t("reports.deviceDataNote", {
+          zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          expenses: String(period.expenses.length),
+          pending: String(
+            period.expenses.filter((e) => e.syncStatus !== "synced").length +
+              period.bills.filter((b) => b.syncStatus !== "synced").length,
+          ),
+        })}
+      </p>
+
+      {dailyBreakdown.length > 1 && (
+        <section>
+          <ReportPanel title={t("reports.dailyBreakdownTitle")}>
+            <div role="region" aria-label={t("reports.dailyBreakdownTitle")} tabIndex={0} className="overflow-x-auto focus-visible:ring-2 focus-visible:ring-brand">
+              <table className="w-full min-w-[30rem] text-sm">
+                <thead>
+                  <tr className="text-xs text-slate-500">
+                    <th scope="col" className="py-1.5 text-start font-medium">{t("reports.colDate")}</th>
+                    <th scope="col" className="py-1.5 text-end font-medium">{t("reports.billCount")}</th>
+                    <th scope="col" className="py-1.5 text-end font-medium">{t("reports.netSales")}</th>
+                    {canViewProfit && <th scope="col" className="py-1.5 text-end font-medium">{t("reports.grossProfitBeforeExpenses")}</th>}
+                    <th scope="col" className="py-1.5 text-end font-medium">{t("reports.expensesTotal")}</th>
+                    {canViewProfit && <th scope="col" className="py-1.5 text-end font-medium">{t("reports.netOperatingProfit")}</th>}
+                  </tr>
+                </thead>
+                <tbody className="tabular-nums text-slate-700">
+                  {dailyBreakdown.map((row) => (
+                    <tr key={row.date} className="border-t border-border-default">
+                      <th scope="row" className="py-1.5 text-start font-medium" dir="ltr">{row.date}</th>
+                      <td className="py-1.5 text-end">{row.invoiceCount}</td>
+                      <td className="py-1.5 text-end" dir="ltr">{formatCurrency(row.netSales, currency)}</td>
+                      {canViewProfit && <td className="py-1.5 text-end" dir="ltr">{formatCurrency(row.grossProfit, currency)}</td>}
+                      <td className="py-1.5 text-end" dir="ltr">{formatCurrency(row.operatingExpenses, currency)}</td>
+                      {canViewProfit && <td className="py-1.5 text-end font-semibold" dir="ltr">{formatCurrency(row.netOperatingProfit, currency)}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </ReportPanel>
+        </section>
+      )}
+
+      <section>
+        <ReportPanel title={t("reports.movementTitle")}>
+          <p className="mb-3 text-xs text-slate-500">{t("reports.movementHelper")}</p>
+          <div role="region" aria-label={t("reports.movementTitle")} tabIndex={0} className="overflow-x-auto focus-visible:ring-2 focus-visible:ring-brand">
+            <table className="w-full min-w-[32rem] text-sm">
+              <thead>
+                <tr className="text-xs text-slate-500">
+                  <th scope="col" className="py-1.5 text-start font-medium" />
+                  <th scope="col" className="py-1.5 text-end font-medium">{t("reports.colCash")}</th>
+                  <th scope="col" className="py-1.5 text-end font-medium">{t("reports.colCard")}</th>
+                  <th scope="col" className="py-1.5 text-end font-medium">{t("reports.colBank")}</th>
+                  <th scope="col" className="py-1.5 text-end font-medium">{t("reports.colOther")}</th>
+                  <th scope="col" className="py-1.5 text-end font-medium">{t("reports.colTotal")}</th>
+                </tr>
+              </thead>
+              <tbody className="tabular-nums">
+                {([
+                  ["rowSalesReceipts", financial.movement.receipts.sales, false],
+                  ["rowCustomerCollections", financial.movement.receipts.customerPayments, false],
+                  ["rowActualReceipts", financial.movement.receipts.total, true],
+                  ["rowPurchasePayments", financial.movement.payments.purchases, false],
+                  ["rowSupplierPayments", financial.movement.payments.supplierPayments, false],
+                  ["rowExpensePayments", financial.movement.payments.expenses, false],
+                  ["rowActualPayments", financial.movement.payments.total, true],
+                ] as Array<[string, MethodTotals, boolean]>).map(([key, row, strong]) => (
+                  <tr key={key} className={strong ? "border-t border-border-default font-semibold text-slate-900" : "text-slate-700"}>
+                    <th scope="row" className="py-1.5 text-start font-medium">{t(`reports.${key}`)}</th>
+                    <td className="py-1.5 text-end" dir="ltr">{formatCurrency(row.cash, currency)}</td>
+                    <td className="py-1.5 text-end" dir="ltr">{formatCurrency(row.card, currency)}</td>
+                    <td className="py-1.5 text-end" dir="ltr">{formatCurrency(row.bank, currency)}</td>
+                    <td className="py-1.5 text-end" dir="ltr">{formatCurrency(row.other + row.unspecified, currency)}</td>
+                    <td className="py-1.5 text-end" dir="ltr">{formatCurrency(row.total, currency)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="rounded-xl bg-surface-soft px-3 py-2">
+              <div className="flex items-center justify-between text-sm">
+                <span className="font-medium text-slate-700">{t("reports.netFinancialMovement")}</span>
+                <span className="font-bold tabular-nums text-slate-900" dir="ltr">{formatCurrency(financial.movement.netFinancialMovement, currency)}</span>
+              </div>
+              <p className="mt-1 text-xs text-slate-500">{t("reports.netFinancialMovementHelper")}</p>
+            </div>
+            <div className="rounded-xl bg-surface-soft px-3 py-2">
+              <div className="flex items-center justify-between text-sm">
+                <span className="font-medium text-slate-700">{t("reports.netBankMovement")}</span>
+                <span className="font-bold tabular-nums text-slate-900" dir="ltr">{formatCurrency(financial.movement.netBankMovement, currency)}</span>
+              </div>
+              <p className="mt-1 text-xs text-slate-500">{t("reports.netBankMovementHelper")}</p>
+            </div>
+          </div>
+          <p className="mt-3 text-xs text-slate-500">
+            {t("reports.customerReceivables")}: <span dir="ltr">{formatCurrency(financial.receivables.receivableAccrued, currency)}</span>
+            {" · "}
+            {t("reports.supplierPayablesAccrued")}: <span dir="ltr">{formatCurrency(financial.purchases.payableAccrued, currency)}</span>
+          </p>
+          <p className="mt-1 text-xs text-slate-500">{t("reports.creditPeriodNote")}</p>
+        </ReportPanel>
       </section>
 
       <section>
@@ -633,6 +759,11 @@ export function ReportsWorkspace() {
                 {formatCurrency(reconciliation.expectedDrawer, currency)}
               </span>
             </div>
+            {drawerNegative && (
+              <p role="alert" className="text-xs font-semibold text-warning">
+                {t("reports.negativeDrawerWarning", { amount: formatCurrency(reconciliation.expectedDrawer, currency) })}
+              </p>
+            )}
             {reconciliation.issues.length === 0 ? (
               <p className="text-xs text-success">
                 {t("reports.reconciliationNoIssues")}
@@ -675,6 +806,14 @@ export function ReportsWorkspace() {
               label={t("common.card")}
               value={formatCurrency(summary.byPayment.card, currency)}
             />
+            {summary.byPayment.bank > 0 && (
+              <StatCard
+                filled
+                tone="info"
+                label={t("common.bank")}
+                value={formatCurrency(summary.byPayment.bank, currency)}
+              />
+            )}
             {/* Mixed is a retired payment method — only shown if historical
                 bills still carry a mixed total. */}
             {summary.byPayment.mixed > 0 && (

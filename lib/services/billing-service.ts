@@ -1,4 +1,6 @@
 import { AppError, AppErrorCode } from "@/lib/errors/app-error";
+import { billReturnEvents } from "@/lib/utils/bill-returns";
+import type { ReturnEvent } from "@/types/domain";
 import { db } from "@/lib/db/schema";
 import { logAudit } from "@/lib/services/audit-service";
 import { SETTINGS_ID, customerRepo } from "@/lib/db/repositories";
@@ -231,9 +233,12 @@ function derivePaymentSplit(
       };
     case "credit": {
       const deposit = Math.max(0, Math.min(Number(form.paidAmount) || 0, total));
+      // The up-front part of a credit invoice may be paid by bank transfer.
+      // It is then the non-cash leg (bank), so it never touches the drawer.
+      const bankDeposit = form.electronicChannel === "bank" && deposit > 0;
       return {
-        cashAmount: deposit,
-        cardAmount: 0,
+        cashAmount: bankDeposit ? 0 : deposit,
+        cardAmount: bankDeposit ? deposit : 0,
         creditAmount: roundMoney(total - deposit),
         paidAmount: deposit,
         changeAmount: 0,
@@ -540,6 +545,14 @@ export async function createFinalizedBill(input: {
         cashAmount: split.cashAmount,
         cardAmount: split.cardAmount,
         creditAmount: split.creditAmount,
+        // card => 'card' unless bank; credit => 'bank' only when the deposit
+        // was paid by bank transfer; cash => none. Absent always reads as card.
+        electronicChannel:
+          input.form.paymentMethod === 'card'
+            ? (input.form.electronicChannel ?? 'card')
+            : input.form.paymentMethod === 'credit' && split.cardAmount > 0
+              ? 'bank'
+              : undefined,
         totalProfit: totals.totalProfit,
         // Weight lines count as one item each (their "quantity" is kilograms);
         // unit/misc lines count their pieces.
@@ -1012,10 +1025,22 @@ export async function returnBillItem(input: {
         });
         await db.stockMovements.add(stockMovement);
       }
+      // Record this return as its own dated event so reports can place the
+      // refund in the period it was paid. A bill returned before events existed
+      // keeps its cumulative total as one synthesized event first, so nothing
+      // already returned is lost or double counted.
+      const priorEvents = billReturnEvents(bill);
+      const returnEvent: ReturnEvent = {
+        id: createId("ret"),
+        at: now,
+        amount: roundMoney(nextReturnedAmount - (bill.returnedAmount ?? 0)),
+        profit: roundMoney(nextReturnedProfit - (bill.returnedProfit ?? 0)),
+      };
       await db.bills.update(bill.id, {
         status: allReturned ? "returned" : "partially_returned",
         returnedAmount: nextReturnedAmount,
         returnedProfit: nextReturnedProfit,
+        returnEvents: [...priorEvents, returnEvent],
         lastReturnAt: now,
         lastReturnReason: reason,
         notes: appendBillNote(

@@ -1,13 +1,14 @@
+import { signedExpenseAmount, expenseCountDelta } from '@/lib/utils/expense-amount';
 import type { Bill, BillItem, BillItemCostAllocation, CashMovement, Expense, ExpenseCategory, PaymentMethod, Product, ProductSaleType, Purchase, SupplierPayment } from '@/types/domain';
 import { getBillNetItemCount, getBillNetProfit, getBillNetTotal } from '@/features/bills/utils/bill-summary';
 import { calculateBillItemNetContribution, calculateLineProfit, calculateLineSubtotal } from '@/lib/utils/calculations';
 import { addMoney, multiplyMoney, roundMoney, subtractMoney } from '@/lib/utils/money';
 import { baseUnitsPerPricingUnit, lotBaseUnitFor } from '@/lib/utils/weight';
-import { localDateKey } from '@/lib/utils/date';
+import { localDateKey, parseDateKeyLocal } from '@/lib/utils/date';
 import { netSplitField, normalizeBillSplit } from '@/lib/utils/bill-split';
 import { isMiscLine } from '@/lib/utils/misc-items';
 
-export type ReportRange = 'today' | 'week' | 'month' | 'all' | 'custom';
+export type ReportRange = 'today' | 'yesterday' | 'week' | 'month' | 'lastMonth' | 'all' | 'custom';
 
 export interface ReportFilters {
   range: ReportRange;
@@ -27,6 +28,8 @@ export interface ProductSalesRow {
   baseQuantity?: number;
   revenue: number;
   profit: number;
+  /** Historical cost of the units sold (FIFO allocations), net of returns. */
+  cost?: number;
   currentStock?: number;
   minimumStockAlert?: number;
   // True for the aggregated متفرقات row — all misc lines collapse into one row
@@ -75,12 +78,16 @@ export function getReportRange(filters: ReportFilters): { from?: Date; to?: Date
   const today = startOfDay(new Date());
 
   if (filters.range === 'today') return { from: today, to: addDays(today, 1) };
+  if (filters.range === 'yesterday') return { from: addDays(today, -1), to: today };
+  if (filters.range === 'lastMonth') {
+    return { from: new Date(today.getFullYear(), today.getMonth() - 1, 1), to: new Date(today.getFullYear(), today.getMonth(), 1) };
+  }
   if (filters.range === 'week') return { from: addDays(today, -6), to: addDays(today, 1) };
   if (filters.range === 'month') return { from: new Date(today.getFullYear(), today.getMonth(), 1), to: addDays(today, 1) };
   if (filters.range === 'custom') {
     return {
-      from: filters.customFrom ? startOfDay(new Date(filters.customFrom)) : undefined,
-      to: filters.customTo ? addDays(startOfDay(new Date(filters.customTo)), 1) : undefined,
+      from: filters.customFrom ? startOfDay(parseDateKeyLocal(filters.customFrom) ?? new Date(NaN)) : undefined,
+      to: filters.customTo ? addDays(startOfDay(parseDateKeyLocal(filters.customTo) ?? new Date(NaN)), 1) : undefined,
     };
   }
 
@@ -121,8 +128,8 @@ export function filterExpensesForReport(
 ): Expense[] {
   const { from, to } = getReportRange(filters);
   return rows.filter((row) => {
-    const dateValue = row.expenseDate || row.createdAt;
-    const created = new Date(dateValue);
+    // expenseDate is a date-only key: it means that LOCAL calendar day.
+    const created = parseDateKeyLocal(row.expenseDate) ?? new Date(row.createdAt);
     if (from && created < from) return false;
     if (to && created >= to) return false;
     return true;
@@ -324,6 +331,7 @@ export function summarizeProductSales(
       baseQuantity: 0,
       revenue: 0,
       profit: 0,
+      cost: 0,
       currentStock: product?.quantityInStock,
       minimumStockAlert: product?.minimumStockAlert,
       isMisc,
@@ -340,6 +348,8 @@ export function summarizeProductSales(
     existing.baseQuantity = (existing.baseQuantity ?? 0) + netBase;
     existing.revenue = roundMoney(existing.revenue + net.revenue);
     existing.profit = roundMoney(existing.profit + (isMisc ? 0 : net.profit));
+    // cost = line revenue (before bill discount/tax) - line profit; both already net of returns.
+    existing.cost = roundMoney((existing.cost ?? 0) + (isMisc ? 0 : subtractMoney(lineAmount, lineProfit)));
     existing.currentStock = product?.quantityInStock ?? existing.currentStock;
     existing.minimumStockAlert = product?.minimumStockAlert ?? existing.minimumStockAlert;
     if (!existing.saleType && product?.saleType) existing.saleType = product.saleType;
@@ -397,7 +407,7 @@ export function summarizeReportExpenses(expenses: Expense[]) {
   let total = 0;
   let cashPaidOut = 0;
   for (const e of expenses) {
-    const amount = Number(e.amount) || 0;
+    const amount = signedExpenseAmount(e);
     total += amount;
     if (e.paymentMethod === 'cash') cashPaidOut += amount;
     byCategory.set(e.category, (byCategory.get(e.category) ?? 0) + amount);
@@ -406,7 +416,7 @@ export function summarizeReportExpenses(expenses: Expense[]) {
   return {
     total: roundMoney(total),
     cashPaidOut: roundMoney(cashPaidOut),
-    expenseCount: expenses.length,
+    expenseCount: Math.max(0, expenses.reduce((n, e) => n + expenseCountDelta(e), 0)),
     byCategory: Array.from(byCategory.entries())
       .map(([category, amount]) => ({ category, amount: roundMoney(amount) }))
       .sort((a, b) => b.amount - a.amount),

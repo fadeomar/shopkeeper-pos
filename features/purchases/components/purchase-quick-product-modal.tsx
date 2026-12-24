@@ -360,9 +360,15 @@ export function PurchaseQuickProductModal({
             min={0}
           />
         </Field>
-        <Field label={t("products.supplierName")} error={errors.supplierName?.message}>
-          <Input {...form.register("supplierName")} />
-        </Field>
+        {/* The supplier is chosen ONCE, on the purchase invoice. It is shown
+            here read-only so it cannot be typed twice or diverge from the
+            invoice supplier. It is stored only as the product's default
+            supplier and never edits past purchases. */}
+        <div className="rounded-xl border border-border-default bg-surface-soft px-3 py-2 text-xs text-slate-600 sm:col-span-2">
+          {supplierName?.trim()
+            ? t("purchases.quickProductSupplierNote", { name: supplierName.trim() })
+            : t("purchases.quickProductNoSupplierNote")}
+        </div>
 
         <Field label={t("products.expiryDate")} error={errors.expiryDate?.message}>
           <Input type="date" {...form.register("expiryDate")} />

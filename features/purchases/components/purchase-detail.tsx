@@ -1,5 +1,6 @@
 "use client";
 
+import { paymentLabelKey } from "@/lib/utils/payment-channel";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -225,7 +226,7 @@ export function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
       // bought-unit count (+10 box) the old UI mistakenly showed.
       cell: ({ row }) => {
         const item = row.original;
-        if (isMiscLine(item)) return <span className="text-slate-400">—</span>;
+        if (isMiscLine(item)) return <span className="text-slate-500">—</span>;
         const product = productById.get(item.originalProductId);
         const baseUnitName = product ? getBaseUnitName(product) : "";
         return (
@@ -333,7 +334,7 @@ export function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
           <DetailField label={t("purchases.recordedBy")} value={purchase.cashierName || "—"} />
           <DetailField label={t("purchases.supplier")} value={purchase.supplierName || t("purchases.walkInSupplier")} />
           <DetailField label={t("suppliers.phone")} value={purchase.supplierPhone || "—"} />
-          <DetailField label={t("purchases.paymentMethod")} value={t(`common.${purchase.paymentMethod}`)} />
+          <DetailField label={t("purchases.paymentMethod")} value={t(paymentLabelKey(purchase) as Parameters<typeof t>[0])} />
           <DetailField label={t("purchases.invoiceNumber")} value={purchase.supplierInvoiceNumber || "—"} />
           <DetailField label={t("purchases.invoiceDate")} value={purchase.invoiceDate || "—"} />
           <DetailField label={t("purchases.paymentDueDate")} value={purchase.paymentDueDate || "—"} />

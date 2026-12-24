@@ -23,15 +23,15 @@ Retail POS green palette. All colors flow through CSS variables in `app/globals.
 | `bg-brand` / `text-brand` | `--color-brand` | `#1F6F43` | Primary actions, active nav bar, selected tabs |
 | `bg-brand-hover` | `--color-brand-hover` | `#185A35` | Hover state for brand buttons |
 | `bg-brand-soft` / `text-brand` | `--color-brand-soft` | `#DCFCE7` | Soft button variant, active tab bg |
-| `bg-success` / `text-success` | `--color-success` | `#059669` | Sale completed, paid, synced — kept visually distinct from brand green |
+| `bg-success` / `text-success` | `--color-success` | `#047857` | Sale completed, paid, synced — kept visually distinct from brand green |
 | `bg-success-soft` | `--color-success-soft` | `#D1FAE5` | Success banners, highlight rows |
-| `bg-warning` / `text-warning` | `--color-warning` | `#D97706` | Low stock, pending sync, overpayment |
+| `bg-warning` / `text-warning` | `--color-warning` | `#92400E` | Low stock, pending sync, overpayment |
 | `bg-warning-soft` | `--color-warning-soft` | `#FED7AA` | Warning banners, conflict badges |
-| `bg-danger` / `text-danger` | `--color-danger` | `#DC2626` | Destructive actions, failed sync |
+| `bg-danger` / `text-danger` | `--color-danger` | `#B91C1C` | Destructive actions, failed sync |
 | `bg-danger-soft` | `--color-danger-soft` | `#FEE2E2` | Error banners |
-| `bg-info` / `text-info` | `--color-info` | `#2563EB` | Links, info badges, syncing state — kept blue to stay distinct from brand |
+| `bg-info` / `text-info` | `--color-info` | `#1D4ED8` | Links, info badges, syncing state — kept blue to stay distinct from brand |
 | `bg-info-soft` | `--color-info-soft` | `#DBEAFE` | Info banners, syncing badges |
-| `bg-money` / `text-money` | `--color-money` | `#B7791F` | Revenue/cash accent (use sparingly) |
+| `bg-money` / `text-money` | `--color-money` | `#8A5A12` | Revenue/cash accent (use sparingly) |
 | `bg-money-soft` | `--color-money-soft` | `#FEF3C7` | Money-related soft backgrounds |
 | `bg-app` | `--color-app` | `#F6F7F2` | Page background (warm tint) |
 | `bg-surface` | `--color-surface` | `#FFFFFF` | Cards, panels |
@@ -43,7 +43,7 @@ Retail POS green palette. All colors flow through CSS variables in `app/globals.
 
 ### Rules
 - **Blue is for info/links only.** Primary actions use `bg-brand`. Never use `bg-blue-*` for buttons.
-- **Green comes in two distinct shades:** brand (`#1F6F43`, dark forest) and success (`#059669`, brighter emerald). Don't mix them semantically.
+- **Green comes in two distinct shades:** brand (`#1F6F43`, dark forest) and success (`#047857`, brighter emerald). Don't mix them semantically.
 - **Don't use raw Tailwind color scales** (`bg-blue-600`, `text-amber-700`, `text-green-700`, `text-red-600`, `bg-emerald-50`, etc.) in any feature file, shared UI component, auth/provider component, or app page. The color migration is complete across the entire codebase — every status/brand color now uses token utilities.
 - `slate-*` classes are acceptable for neutral text and surfaces (grey chrome).
 - **Soft surface pattern for status banners:** success → `bg-success-soft border border-success/20 text-success`; danger → `bg-danger-soft border border-danger/20 text-danger`; warning → `bg-warning-soft border border-warning/20 text-warning`; info → `bg-info-soft border border-info/20 text-info`.
